@@ -2,8 +2,8 @@
 #
 # CodeRabbit's review settings for this repository (docs.coderabbit.ai/reference/configuration).
 # The review rules themselves are not repeated here: CodeRabbit reads AGENTS.md and the skills
-# under .agents/skills/ as code guidelines by default. This file only says what not to review and
-# which of its linters to leave to the commit hooks.
+# under .agents/skills/ as code guidelines by default. This file only says what not to review,
+# which of its linters to leave to the commit hooks, and that it approves pull requests.
 #
 # There are no path_filters: this repository is the source of the .mk snippets, not a copy of
 # them, so every one is reviewed.
@@ -18,10 +18,11 @@ reviews:
   auto_review:
     enabled: true
     drafts: false
-    # Dependabot bumps pre-commit hooks and GitHub Actions; CI runs on those pull requests, and its
-    # pre-commit-all job runs every hook at the proposed version.
-    ignore_usernames:
-      - dependabot[bot]
+
+  # Approve once the required threads are resolved and the checks pass; request changes on
+  # blocking findings.
+  auto_approvals:
+    enabled: true
 
   # The commit hooks and CI already run these, with the repository's own configuration.
   tools:
