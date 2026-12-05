@@ -25,13 +25,18 @@
 ifndef MK_COMMON_HELP_INCLUDED
 MK_COMMON_HELP_INCLUDED := 1
 
+# Targets help leaves out. help reads the targets from the makefiles' source text, which also holds
+# the rules inside a conditional make skipped, so a snippet that leaves a target undefined adds it
+# here.
+HELP_HIDDEN ?=
+
 # Set help as the default goal.
 # Repos can override by assigning .DEFAULT_GOAL after including this file.
 .DEFAULT_GOAL := help
 
 .PHONY: help
 help: ## Show this help and usage
-	@awk 'BEGIN {FS=":.*##"} /^[a-zA-Z0-9_\/-]+:.*##/ { printf "%s:%s\n", $$1, $$2 }' $(MAKEFILE_LIST) \
+	@awk -v hidden="$(strip $(HELP_HIDDEN))" 'BEGIN {FS=":.*##"; n = split(hidden, h, " "); for (i = 1; i <= n; i++) skip[h[i]] = 1} /^[a-zA-Z0-9_\/-]+:.*##/ && !($$1 in skip) { printf "%s:%s\n", $$1, $$2 }' $(MAKEFILE_LIST) \
 	  | sort \
 	  | awk 'BEGIN {FS=":"; print "\nTargets:"} { printf "  \033[36m%-24s\033[0m %s\n", $$1, $$2 }'
 	@echo ""

@@ -396,6 +396,22 @@ if out=$(LC_ALL=C make --no-print-directory -n -C "$WORK" demo-parity-triage 2>&
 else
 	echo "ok   - parity.mk: PARITY_TRIAGE=0 leaves demo-parity-triage undefined"
 fi
+if out=$(make --no-print-directory -C "$WORK" help 2>&1) && ! grep -q 'demo-parity-triage' <<<"$out" &&
+	grep -q 'demo-parity-servers' <<<"$out"; then
+	echo "ok   - parity.mk: PARITY_TRIAGE=0 leaves demo-parity-triage out of help"
+else
+	echo "FAIL - parity.mk: PARITY_TRIAGE=0 still lists demo-parity-triage in help"
+	while IFS= read -r line; do printf '       %s\n' "$line"; done <<<"$out"
+	fail=1
+fi
+sed -i '/^PARITY_TRIAGE := 0$/d' "$WORK/Makefile"
+if out=$(make --no-print-directory -C "$WORK" help 2>&1) && grep -q 'demo-parity-triage' <<<"$out"; then
+	echo "ok   - parity.mk: help lists demo-parity-triage by default"
+else
+	echo "FAIL - parity.mk: help leaves demo-parity-triage out by default"
+	while IFS= read -r line; do printf '       %s\n' "$line"; done <<<"$out"
+	fail=1
+fi
 
 # rust-release.mk without rust.mk: make stops at the include and names rust.mk, rather than
 # building with an empty CARGO and BIN_NAME.
