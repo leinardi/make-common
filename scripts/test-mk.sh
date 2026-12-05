@@ -142,6 +142,7 @@ web.mk parity.mk|demo-parity-servers WEB_DIR=web PARITY_DEMO_PORT=5290 PARITY_PR
 web.mk parity.mk|demo-parity-servers WEB_DIR=web PARITY_DEMO_PORT=5290 PARITY_PROTO_PORT=5291|  echo "prototype: http://127.0.0.1:5291/index.html"; \
 web.mk parity.mk|demo-parity-servers WEB_DIR=web PARITY_DEMO_PORT=5290 PARITY_PROTO_PORT=5291|  echo "demo:      http://127.0.0.1:5290/"; \
 web.mk parity.mk|demo-parity-servers WEB_DIR=web PARITY_DEMO_PORT=5290 PARITY_PROTO_PORT=5291|  PARITY_DEMO_PORT="5290" PARITY_PROTO_PORT="5291" npm run parity:serve:demo; \
+web.mk parity.mk|demo-parity-triage WEB_DIR=web|cd "web" && node parity/triage/cli.ts status
 zensical.mk|docs-build DOCS_UV_PROJECT=tools/docs|uv run --project "tools/docs" --locked zensical build -f zensical.toml --strict --clean
 zensical.mk|docs-serve DOCS_UV_PROJECT=tools/docs DOCS_ADDR=127.0.0.1:8001|uv run --project "tools/docs" --locked zensical serve -f zensical.toml -a 127.0.0.1:8001
 zensical.mk|docs-deps-sync DOCS_UV_PROJECT=tools/docs|uv sync --project "tools/docs" --locked
@@ -376,6 +377,24 @@ if out=$(make --no-print-directory -n -C "$WORK" demo-parity 2>&1) ||
 	fail=1
 else
 	echo "ok   - parity.mk: a parity goal without web.mk stops"
+fi
+
+# parity.mk with PARITY_TRIAGE=0: a web app with no triage helper gets no demo-parity-triage.
+cat >"$WORK/Makefile" <<MAKEFILE
+REPO_ROOT := $WORK
+WEB_DIR := web
+PARITY_TRIAGE := 0
+include $ROOT/.mk/help.mk
+include $ROOT/.mk/web.mk
+include $ROOT/.mk/parity.mk
+MAKEFILE
+if out=$(LC_ALL=C make --no-print-directory -n -C "$WORK" demo-parity-triage 2>&1) ||
+	! grep -q 'No rule to make target' <<<"$out"; then
+	echo "FAIL - parity.mk: PARITY_TRIAGE=0 still defines demo-parity-triage"
+	while IFS= read -r line; do printf '       %s\n' "$line"; done <<<"$out"
+	fail=1
+else
+	echo "ok   - parity.mk: PARITY_TRIAGE=0 leaves demo-parity-triage undefined"
 fi
 
 # rust-release.mk without rust.mk: make stops at the include and names rust.mk, rather than
