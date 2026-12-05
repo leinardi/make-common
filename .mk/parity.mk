@@ -107,7 +107,7 @@ demo-parity-report: ## Open the last demo-parity HTML report (screenshots, heatm
 # unset. No dependency install: the helper loads only Node built-ins and the parity modules, so it
 # needs no node_modules.
 ifneq ($(PARITY_TRIAGE),1)
-HELP_HIDDEN += demo-parity-triage
+override MK_COMMON_HELP_HIDDEN += demo-parity-triage
 endif
 ifeq ($(PARITY_TRIAGE),1)
 .PHONY: demo-parity-triage

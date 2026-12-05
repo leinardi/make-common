@@ -404,7 +404,18 @@ else
 	while IFS= read -r line; do printf '       %s\n' "$line"; done <<<"$out"
 	fail=1
 fi
-sed -i '/^PARITY_TRIAGE := 0$/d' "$WORK/Makefile"
+# A HELP_HIDDEN on the command line adds to the snippet's own exclusions, never replaces them.
+if out=$(make --no-print-directory -C "$WORK" help HELP_HIDDEN=demo-parity-report 2>&1) &&
+	! grep -q 'demo-parity-triage' <<<"$out" && ! grep -q 'demo-parity-report' <<<"$out" &&
+	grep -q 'demo-parity-servers' <<<"$out"; then
+	echo "ok   - help.mk: a command-line HELP_HIDDEN keeps a snippet's hidden targets"
+else
+	echo "FAIL - help.mk: a command-line HELP_HIDDEN drops a snippet's hidden targets"
+	while IFS= read -r line; do printf '       %s\n' "$line"; done <<<"$out"
+	fail=1
+fi
+sed '/^PARITY_TRIAGE := 0$/d' "$WORK/Makefile" >"$WORK/Makefile.tmp"
+mv "$WORK/Makefile.tmp" "$WORK/Makefile"
 if out=$(make --no-print-directory -C "$WORK" help 2>&1) && grep -q 'demo-parity-triage' <<<"$out"; then
 	echo "ok   - parity.mk: help lists demo-parity-triage by default"
 else
