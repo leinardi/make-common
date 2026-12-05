@@ -39,8 +39,12 @@ MK_COMMON_PARITY_INCLUDED := 1
 #               parity:serve:prototype  the prototype on 127.0.0.1:$PARITY_PROTO_PORT
 #               parity:serve:demo       the demo build on 127.0.0.1:$PARITY_DEMO_PORT
 #   the harness's origins               read from the same two variables
-#   parity/triage/cli.ts                the triage helper over the last run
+#   parity/triage/cli.ts                the triage helper over the last run, unless PARITY_TRIAGE=0
 #   playwright-report/                  the HTML report the harness writes
+
+# Whether the web app ships the triage helper: a consumer without one sets PARITY_TRIAGE := 0 before
+# including this file, and demo-parity-triage is not defined.
+PARITY_TRIAGE ?= 1
 
 # The prototype page demo-parity-servers points at, relative to the prototype server's root.
 PARITY_PROTOTYPE_PAGE ?= index.html
@@ -102,9 +106,14 @@ demo-parity-report: ## Open the last demo-parity HTML report (screenshots, heatm
 # The triage helper over the last run: CMD="drafts", CMD="show <id>" and so on; status when CMD is
 # unset. No dependency install: the helper loads only Node built-ins and the parity modules, so it
 # needs no node_modules.
+ifneq ($(PARITY_TRIAGE),1)
+override MK_COMMON_HELP_HIDDEN += demo-parity-triage
+endif
+ifeq ($(PARITY_TRIAGE),1)
 .PHONY: demo-parity-triage
 demo-parity-triage: ## Triage the parity differences with the helper; status unless CMD names a command
 	cd "$(WEB_DIR)" && node parity/triage/cli.ts $(or $(CMD),status)
+endif
 
 # Both sides on the harness's own ports (PARITY_PROTO_PORT and PARITY_DEMO_PORT), in the foreground, for looking at a difference by hand.
 # Ctrl+C stops both.
