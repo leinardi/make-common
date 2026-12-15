@@ -186,6 +186,7 @@ cd "@WORK@/dist" && sha256sum "app-linux-amd64" "app-linux-arm64" > checksums.tx
 test -n "" || { echo "RUST_RELEASE_DARWIN_PLATFORMS is empty; list the darwin/<arch> platforms to build" >&2; exit 1; }|
 test -z "" || { echo "RUST_RELEASE_DARWIN_PLATFORMS: not darwin/<arch>: " >&2; exit 1; }|
 if [ "$(uname -s)" != Darwin ]; then echo "rust-release-darwin-binaries builds natively and needs a macOS host (this is $(uname -s))" >&2; exit 1; fi|
+make --no-print-directory rust-release-darwin-build|
 mkdir -p "@WORK@/dist"|
 ### status 0
 ### rust.mk rust-release.mk |  | rust-zigbuild-install
@@ -290,6 +291,7 @@ cd "@WORK@/dist" && sha256sum "myapp-linux-amd64" "myapp-linux-arm64" > checksum
 test -n "" || { echo "RUST_RELEASE_DARWIN_PLATFORMS is empty; list the darwin/<arch> platforms to build" >&2; exit 1; }|
 test -z "" || { echo "RUST_RELEASE_DARWIN_PLATFORMS: not darwin/<arch>: " >&2; exit 1; }|
 if [ "$(uname -s)" != Darwin ]; then echo "rust-release-darwin-binaries builds natively and needs a macOS host (this is $(uname -s))" >&2; exit 1; fi|
+make --no-print-directory rust-release-darwin-build|
 mkdir -p "@WORK@/dist"|
 ### status 0
 ### rust.mk rust-release.mk | RUST_STAMP_PREFIX=MYAPP BIN_NAME=myapp | rust-zigbuild-install

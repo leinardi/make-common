@@ -373,6 +373,9 @@ darwin_refuses_defaults "a host that is not macOS" "needs a macOS host (this is 
 	RUST_RELEASE_DARWIN_PLATFORMS=darwin/arm64
 darwin_refuses_defaults "a platform that is not darwin/<arch>" "not darwin/<arch>: linux/amd64" Darwin \
 	"RUST_RELEASE_DARWIN_PLATFORMS=darwin/arm64 linux/amd64"
+darwin_refuses_defaults "a host that is not macOS, under -j2 with a cargo prerequisite," \
+	"needs a macOS host (this is Linux)" Linux -j2 RUST_RELEASE_PREREQS=rust-build \
+	RUST_RELEASE_DARWIN_PLATFORMS=darwin/arm64
 expected_darwin="ZERO_AR_DATE=1 build --release --locked --target aarch64-apple-darwin --bin controller --bin agent
 ZERO_AR_DATE=1 build --release --locked --target x86_64-apple-darwin --bin controller --bin agent"
 if ! out=$(darwin_run Darwin "RUST_RELEASE_DARWIN_PLATFORMS=darwin/arm64 darwin/amd64" \
