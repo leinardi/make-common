@@ -98,9 +98,9 @@ rust.mk|rust-run RUST_RUN_BIN=myapp ARGS=--help|cargo run --locked --bin "myapp"
 rust.mk|rust-run RUST_STAMP_PREFIX=MYAPP RUST_RUN_UNSTAMPED=1 RUST_RUN_BIN=myapp ARGS=--help GIT_VERSION=v1 GIT_COMMIT=c BUILD_DATE=d|MYAPP_VERSION="v1" MYAPP_COMMIT="c" MYAPP_DATE="d" cargo run --locked --config "target.'cfg(all())'.runner='env -u MYAPP_VERSION -u MYAPP_COMMIT -u MYAPP_DATE'" --bin "myapp" -- --help
 rust.mk|rust-run RUST_RUN_UNSTAMPED=1 RUST_RUN_BIN=myapp ARGS=--help|cargo run --locked --bin "myapp" -- --help
 rust.mk|rust-run RUST_STAMP_PREFIX=MYAPP RUST_RUN_BIN=myapp ARGS=--help GIT_VERSION=v1 GIT_COMMIT=c BUILD_DATE=d|MYAPP_VERSION="v1" MYAPP_COMMIT="c" MYAPP_DATE="d" cargo run --locked --bin "myapp" -- --help
-rust.mk|rust-deny|cargo deny --locked --workspace check
-rust.mk|rust-deny RUST_DENY_ARGS=--workspace RUST_DENY_ARGS+=--locked|cargo deny --locked --workspace check
-rust.mk|rust-deny RUST_DENY_ARGS=--locked RUST_DENY_ARGS+=--exclude-dev|cargo deny --locked --exclude-dev check
+rust.mk|rust-deny|set -- --workspace; for arg do shift; [ "$arg" = --locked ] || set -- "$@" "$arg"; done; \
+rust.mk|rust-deny|cargo deny --locked "$@" check
+rust.mk|rust-deny RUST_DENY_ARGS=--locked RUST_DENY_ARGS+=--exclude-dev|set -- --locked --exclude-dev; for arg do shift; [ "$arg" = --locked ] || set -- "$@" "$arg"; done; \
 rust.mk|rust-deny-shipped RUST_DENY_SHIPPED=Cargo.toml:deny-shipped.toml|cargo deny --locked --manifest-path "Cargo.toml" --config "deny-shipped.toml" check bans
 rust.mk|rust-deny-shipped RUST_DENY_SHIPPED=crates/a/Cargo.toml:deny-a.toml RUST_DENY_SHIPPED+=crates/b/Cargo.toml:deny-b.toml|cargo deny --locked --manifest-path "crates/a/Cargo.toml" --config "deny-a.toml" check bans
 rust.mk|rust-deny-shipped RUST_DENY_SHIPPED=crates/a/Cargo.toml:deny-a.toml RUST_DENY_SHIPPED+=crates/b/Cargo.toml:deny-b.toml|cargo deny --locked --manifest-path "crates/b/Cargo.toml" --config "deny-b.toml" check bans
@@ -271,8 +271,26 @@ else
 	echo "ok   - rust.mk: a failing first pair fails rust-deny-shipped and the second never runs"
 fi
 
+# rust-deny for real, against the same fake cargo: the --locked a consumer gives is dropped after
+# the shell has parsed the arguments, quoted or not, and cargo-deny sees exactly one.
+rust_deny() {
+	: >"$WORK/deny-calls"
+	PATH="$WORK/deny-bin:$PATH" DENY_CALLS="$WORK/deny-calls" \
+		make --no-print-directory -s -C "$WORK" rust-deny "RUST_DENY_ARGS=$1" 2>&1
+}
+for args in '--workspace' '--workspace --locked' '--workspace "--locked"' "--locked --workspace '--locked'"; do
+	if ! out=$(rust_deny "$args") || [[ $(<"$WORK/deny-calls") != "deny --locked --workspace check" ]]; then
+		echo "FAIL - rust.mk: rust-deny with RUST_DENY_ARGS=$args does not pass exactly one --locked"
+		while IFS= read -r line; do printf '       %s\n' "$line"; done <<<"$out$(cat "$WORK/deny-calls")"
+		fail=1
+	else
+		echo "ok   - rust.mk: rust-deny with RUST_DENY_ARGS=$args passes exactly one --locked"
+	fi
+done
+
 # rust-release-darwin-binaries for real, against a fake uname that answers FAKE_UNAME and a fake
-# cargo that logs each build's arguments to DARWIN_CALLS and writes the binaries it names: the
+# cargo that logs each call's arguments to DARWIN_CALLS (a metadata read fails, after the log)
+# and writes the binaries a build names: the
 # refusals (an empty list, a platform that is not darwin/<arch>, a host that is not macOS) run no
 # cargo, and on macOS each binary is built and copied to its asset.
 mkdir -p "$WORK/darwin-bin"
@@ -283,7 +301,10 @@ echo "$FAKE_UNAME"
 UNAME
 cat >"$WORK/darwin-bin/cargo" <<'CARGO'
 #!/usr/bin/env bash
-[[ "$1" == build ]] || exit 2
+if [[ "$1" != build ]]; then
+	echo "$*" >>"$DARWIN_CALLS"
+	exit 2
+fi
 echo "ZERO_AR_DATE=${ZERO_AR_DATE:-} $*" >>"$DARWIN_CALLS"
 bins=()
 while (($#)); do
@@ -331,10 +352,31 @@ darwin_refuses "a platform that is not darwin/<arch>" "not darwin/<arch>: linux/
 	"RUST_RELEASE_DARWIN_PLATFORMS=darwin/arm64 linux/amd64"
 darwin_refuses "a host that is not macOS" "needs a macOS host (this is Linux)" Linux \
 	RUST_RELEASE_DARWIN_PLATFORMS=darwin/arm64
+# The same refusals with the default remaps and target directory, which ask cargo metadata: the
+# refusal comes before the build recipe is expanded, so cargo is not asked anything.
+# darwin_refuses_defaults <description> <message> <uname> [make arguments...]
+darwin_refuses_defaults() {
+	local description=$1 message=$2 host=$3 out
+	shift 3
+	: >"$WORK/darwin-calls"
+	if out=$(PATH="$WORK/darwin-bin:$PATH" FAKE_UNAME="$host" DARWIN_CALLS="$WORK/darwin-calls" \
+		make --no-print-directory -s -C "$WORK" rust-release-darwin-binaries "$@" 2>&1) ||
+		! grep -qF -- "$message" <<<"$out" || [[ -s "$WORK/darwin-calls" ]]; then
+		echo "FAIL - rust-release.mk: $description with the default remaps does not stop before cargo"
+		while IFS= read -r line; do printf '       %s\n' "$line"; done <<<"$out$(cat "$WORK/darwin-calls")"
+		fail=1
+	else
+		echo "ok   - rust-release.mk: $description with the default remaps stops before cargo"
+	fi
+}
+darwin_refuses_defaults "a host that is not macOS" "needs a macOS host (this is Linux)" Linux \
+	RUST_RELEASE_DARWIN_PLATFORMS=darwin/arm64
+darwin_refuses_defaults "a platform that is not darwin/<arch>" "not darwin/<arch>: linux/amd64" Darwin \
+	"RUST_RELEASE_DARWIN_PLATFORMS=darwin/arm64 linux/amd64"
 expected_darwin="ZERO_AR_DATE=1 build --release --locked --target aarch64-apple-darwin --bin controller --bin agent
 ZERO_AR_DATE=1 build --release --locked --target x86_64-apple-darwin --bin controller --bin agent"
 if ! out=$(darwin_run Darwin "RUST_RELEASE_DARWIN_PLATFORMS=darwin/arm64 darwin/amd64" \
-	"RUST_RELEASE_BINS=controller agent") || [[ $(<"$WORK/darwin-calls") != "$expected_darwin" ]] ||
+	"RUST_RELEASE_BINS=controller agent") || [[ $(grep -v '^metadata ' "$WORK/darwin-calls") != "$expected_darwin" ]] ||
 	[[ $(<"$WORK/darwin-dist/agent-darwin-amd64") != "x86_64-apple-darwin agent" ]] ||
 	[[ $(<"$WORK/darwin-dist/controller-darwin-arm64") != "aarch64-apple-darwin controller" ]]; then
 	echo "FAIL - rust-release.mk: rust-release-darwin-binaries does not build and copy every binary on macOS"

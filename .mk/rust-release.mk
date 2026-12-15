@@ -205,11 +205,17 @@ define _RUST_RELEASE_DARWIN_BINARY
 $(foreach bin,$(RUST_RELEASE_BINS),$(call _RUST_RELEASE_COPY,$(1),$(bin)))
 endef
 
-.PHONY: rust-release-darwin-binaries
-rust-release-darwin-binaries: $(RUST_RELEASE_PREREQS) ## Build the native macOS release binaries (RUST_RELEASE_BINS) for RUST_RELEASE_DARWIN_PLATFORMS into dist/ (macOS host only)
+# The refusals, a prerequisite of rust-release-darwin-binaries: make expands a recipe only when it
+# runs it, so these finish before anything in the build recipe (the remaps read cargo metadata) is
+# expanded, and a wrong host or list is refused before cargo is asked anything.
+.PHONY: rust-release-darwin-check
+rust-release-darwin-check: ## Fail unless RUST_RELEASE_DARWIN_PLATFORMS lists only darwin/<arch> platforms and the host is macOS
 	@test -n "$(strip $(RUST_RELEASE_DARWIN_PLATFORMS))" || { echo "RUST_RELEASE_DARWIN_PLATFORMS is empty; list the darwin/<arch> platforms to build" >&2; exit 1; }
 	@test -z "$(strip $(_rust_release_darwin_bad))" || { echo "RUST_RELEASE_DARWIN_PLATFORMS: not darwin/<arch>: $(strip $(_rust_release_darwin_bad))" >&2; exit 1; }
 	@if [ "$$(uname -s)" != Darwin ]; then echo "rust-release-darwin-binaries builds natively and needs a macOS host (this is $$(uname -s))" >&2; exit 1; fi
+
+.PHONY: rust-release-darwin-binaries
+rust-release-darwin-binaries: rust-release-darwin-check $(RUST_RELEASE_PREREQS) ## Build the native macOS release binaries (RUST_RELEASE_BINS) for RUST_RELEASE_DARWIN_PLATFORMS into dist/ (macOS host only)
 	mkdir -p "$(RUST_RELEASE_DIR)"
 	$(foreach platform,$(RUST_RELEASE_DARWIN_PLATFORMS),$(call _RUST_RELEASE_DARWIN_BINARY,$(platform)))
 

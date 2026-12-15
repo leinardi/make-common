@@ -76,7 +76,8 @@ RUST_FEATURES ?= --all-features
 # cargo-deny's scope; --workspace checks every member's graph, not only the root package's.
 # rust-deny and rust-deny-shipped pass --locked themselves, as every cargo command here does, and
 # drop a --locked given here (cargo-deny refuses the flag twice), so a consumer that set
-# RUST_DENY_ARGS := --workspace --locked keeps working and may drop its override.
+# RUST_DENY_ARGS := --workspace --locked keeps working and may drop its override. The drop happens
+# after the shell has parsed the arguments, so a quoted "--locked" is dropped too.
 RUST_DENY_ARGS ?= --workspace
 
 # The shipped graphs rust-deny-shipped checks the bans of, each on its own: a space-separated list
@@ -161,7 +162,8 @@ rust-doc: ## Check the Rust documentation, warnings as errors
 
 .PHONY: rust-deny
 rust-deny: ## Check the Rust dependencies with cargo-deny (advisories, licences, bans, sources; network)
-	$(CARGO) deny --locked $(filter-out --locked,$(RUST_DENY_ARGS)) check
+	set -- $(RUST_DENY_ARGS); for arg do shift; [ "$$arg" = --locked ] || set -- "$$@" "$$arg"; done; \
+	$(CARGO) deny --locked "$$@" check
 
 # One rust-deny-shipped recipe line per pair, so make stops at the first that fails.
 define _RUST_DENY_SHIPPED_LINE
