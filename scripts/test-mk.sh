@@ -124,6 +124,11 @@ rust.mk rust-release.mk|rust-release-binaries RUST_RELEASE_BINS=controller RUST_
 rust.mk rust-release.mk|rust-release-binaries RUST_RELEASE_BINS=controller RUST_RELEASE_BINS+=agent RUST_RELEASE_PLATFORMS=linux/amd64 REPO_ROOT=/r RUST_RELEASE_RUSTFLAGS=F RUST_RELEASE_TARGET_DIR=/r/target|cp "/r/target/x86_64-unknown-linux-musl/release/controller" "/r/dist/controller-linux-amd64"
 rust.mk rust-release.mk|rust-release-binaries RUST_RELEASE_BINS=controller RUST_RELEASE_BINS+=agent RUST_RELEASE_PLATFORMS=linux/amd64 REPO_ROOT=/r RUST_RELEASE_RUSTFLAGS=F RUST_RELEASE_TARGET_DIR=/r/target|cp "/r/target/x86_64-unknown-linux-musl/release/agent" "/r/dist/agent-linux-amd64"
 rust.mk rust-release.mk|rust-release-checksums RUST_RELEASE_BINS=controller RUST_RELEASE_BINS+=agent REPO_ROOT=/r|cd "/r/dist" && sha256sum "controller-linux-amd64" "controller-linux-arm64" "agent-linux-amd64" "agent-linux-arm64" > checksums.txt
+rust.mk rust-release.mk|rust-release-darwin-binaries RUST_RELEASE_DARWIN_PLATFORMS=darwin/arm64 BIN_NAME=myapp REPO_ROOT=/r RUST_RELEASE_RUSTFLAGS=F RUST_RELEASE_TARGET_DIR=/r/target|RUSTFLAGS="F" ZERO_AR_DATE=1  cargo build --release --locked --target "aarch64-apple-darwin" --bin myapp
+rust.mk rust-release.mk|rust-release-darwin-binaries RUST_RELEASE_DARWIN_PLATFORMS=darwin/arm64 BIN_NAME=myapp REPO_ROOT=/r RUST_RELEASE_RUSTFLAGS=F RUST_RELEASE_TARGET_DIR=/r/target|cp "/r/target/aarch64-apple-darwin/release/myapp" "/r/dist/myapp-darwin-arm64"
+rust.mk rust-release.mk|rust-release-darwin-binaries RUST_RELEASE_DARWIN_PLATFORMS=darwin/amd64 RUST_RELEASE_BINS=controller RUST_RELEASE_BINS+=agent REPO_ROOT=/r RUST_RELEASE_RUSTFLAGS=F RUST_STAMP_PREFIX=APP GIT_VERSION=v1 GIT_COMMIT=c BUILD_DATE=d RUST_RELEASE_TARGET_DIR=/tmp/t|RUSTFLAGS="F" ZERO_AR_DATE=1  APP_VERSION="v1" APP_COMMIT="c" APP_DATE="d" cargo build --release --locked --target "x86_64-apple-darwin" --bin controller --bin agent
+rust.mk rust-release.mk|rust-release-darwin-binaries RUST_RELEASE_DARWIN_PLATFORMS=darwin/amd64 RUST_RELEASE_BINS=controller RUST_RELEASE_BINS+=agent REPO_ROOT=/r RUST_RELEASE_RUSTFLAGS=F RUST_RELEASE_TARGET_DIR=/tmp/t|cp "/tmp/t/x86_64-apple-darwin/release/agent" "/r/dist/agent-darwin-amd64"
+rust.mk rust-release.mk|rust-release-checksums BIN_NAME=myapp REPO_ROOT=/r RUST_RELEASE_SHIPPED_PLATFORMS=linux/amd64 RUST_RELEASE_SHIPPED_PLATFORMS+=darwin/arm64|cd "/r/dist" && sha256sum "myapp-linux-amd64" "myapp-darwin-arm64" > checksums.txt
 rust.mk rust-release.mk|rust-release-binaries RUST_RELEASE_PREREQS=rust-fmt REPO_ROOT=/r RUST_RELEASE_RUSTFLAGS=F RUST_RELEASE_TARGET_DIR=/r/target|cargo fmt --all
 rust.mk docker.mk rust-release.mk image.mk|image-build-prebuilt BIN_NAME=myapp REPO_ROOT=/r IMAGE_PLATFORM=linux/arm64 GIT_VERSION=v1 GIT_COMMIT=c BUILD_DATE=d|docker buildx build --load --platform "linux/arm64" --target prebuilt --build-context dist="/r/dist" -f "deployments/docker/Dockerfile" -t "myapp:prebuilt-linux-arm64" --build-arg VERSION="v1" --build-arg COMMIT="c" --build-arg DATE="d" "."
 rust.mk docker.mk rust-release.mk image.mk|image-test BIN_NAME=myapp REPO_ROOT=/r IMAGE_PLATFORM=linux/arm64 IMAGE_TEST_TIER=reduced GIT_VERSION=v1 GIT_COMMIT=c BUILD_DATE=d|"/r/scripts/image-test.sh" --tier "reduced" --image "myapp:prebuilt-linux-arm64" --platform "linux/arm64" --binary "/r/dist/myapp-linux-arm64" --expect-version "v1 c d"
@@ -264,6 +269,79 @@ if out=$(deny_shipped "1 0" "$two_pairs") ||
 	fail=1
 else
 	echo "ok   - rust.mk: a failing first pair fails rust-deny-shipped and the second never runs"
+fi
+
+# rust-release-darwin-binaries for real, against a fake uname that answers FAKE_UNAME and a fake
+# cargo that logs each build's arguments to DARWIN_CALLS and writes the binaries it names: the
+# refusals (an empty list, a platform that is not darwin/<arch>, a host that is not macOS) run no
+# cargo, and on macOS each binary is built and copied to its asset.
+mkdir -p "$WORK/darwin-bin"
+cat >"$WORK/darwin-bin/uname" <<'UNAME'
+#!/usr/bin/env bash
+[[ "$*" == -s ]] || exit 2
+echo "$FAKE_UNAME"
+UNAME
+cat >"$WORK/darwin-bin/cargo" <<'CARGO'
+#!/usr/bin/env bash
+[[ "$1" == build ]] || exit 2
+echo "ZERO_AR_DATE=${ZERO_AR_DATE:-} $*" >>"$DARWIN_CALLS"
+bins=()
+while (($#)); do
+	case $1 in
+	--target) target=$2; shift ;;
+	--bin) bins+=("$2"); shift ;;
+	esac
+	shift
+done
+mkdir -p "$DARWIN_TARGET/$target/release"
+for bin in "${bins[@]}"; do echo "$target $bin" >"$DARWIN_TARGET/$target/release/$bin"; done
+CARGO
+chmod +x "$WORK/darwin-bin/uname" "$WORK/darwin-bin/cargo"
+cat >"$WORK/Makefile" <<MAKEFILE
+REPO_ROOT := $WORK
+include $ROOT/.mk/help.mk
+include $ROOT/.mk/rust.mk
+include $ROOT/.mk/rust-release.mk
+MAKEFILE
+# darwin_run <uname> [make arguments...]
+darwin_run() {
+	local host=$1
+	shift
+	rm -rf "$WORK/darwin-target" "$WORK/darwin-dist"
+	: >"$WORK/darwin-calls"
+	PATH="$WORK/darwin-bin:$PATH" FAKE_UNAME="$host" DARWIN_CALLS="$WORK/darwin-calls" \
+		DARWIN_TARGET="$WORK/darwin-target" make --no-print-directory -s -C "$WORK" \
+		rust-release-darwin-binaries RUST_RELEASE_RUSTFLAGS=F RUST_RELEASE_TARGET_DIR="$WORK/darwin-target" \
+		RUST_RELEASE_DIR="$WORK/darwin-dist" "$@" 2>&1
+}
+# darwin_refuses <description> <message> <uname> [make arguments...]
+darwin_refuses() {
+	local description=$1 message=$2 out
+	shift 2
+	if out=$(darwin_run "$@") || ! grep -qF -- "$message" <<<"$out" || [[ -s "$WORK/darwin-calls" ]]; then
+		echo "FAIL - rust-release.mk: $description does not stop before cargo"
+		while IFS= read -r line; do printf '       %s\n' "$line"; done <<<"$out"
+		fail=1
+	else
+		echo "ok   - rust-release.mk: $description stops, naming why, and runs no cargo"
+	fi
+}
+darwin_refuses "rust-release-darwin-binaries by default" "RUST_RELEASE_DARWIN_PLATFORMS is empty" Darwin
+darwin_refuses "a platform that is not darwin/<arch>" "not darwin/<arch>: linux/amd64" Darwin \
+	"RUST_RELEASE_DARWIN_PLATFORMS=darwin/arm64 linux/amd64"
+darwin_refuses "a host that is not macOS" "needs a macOS host (this is Linux)" Linux \
+	RUST_RELEASE_DARWIN_PLATFORMS=darwin/arm64
+expected_darwin="ZERO_AR_DATE=1 build --release --locked --target aarch64-apple-darwin --bin controller --bin agent
+ZERO_AR_DATE=1 build --release --locked --target x86_64-apple-darwin --bin controller --bin agent"
+if ! out=$(darwin_run Darwin "RUST_RELEASE_DARWIN_PLATFORMS=darwin/arm64 darwin/amd64" \
+	"RUST_RELEASE_BINS=controller agent") || [[ $(<"$WORK/darwin-calls") != "$expected_darwin" ]] ||
+	[[ $(<"$WORK/darwin-dist/agent-darwin-amd64") != "x86_64-apple-darwin agent" ]] ||
+	[[ $(<"$WORK/darwin-dist/controller-darwin-arm64") != "aarch64-apple-darwin controller" ]]; then
+	echo "FAIL - rust-release.mk: rust-release-darwin-binaries does not build and copy every binary on macOS"
+	while IFS= read -r line; do printf '       %s\n' "$line"; done <<<"$out$(cat "$WORK/darwin-calls")"
+	fail=1
+else
+	echo "ok   - rust-release.mk: rust-release-darwin-binaries builds each platform and copies every binary on macOS"
 fi
 
 # The default BUILD_DATE is read once per make run: a fake date that answers a new value on each

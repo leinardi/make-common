@@ -179,6 +179,12 @@ cp "@WORK@/target/aarch64-unknown-linux-musl/release/app" "@WORK@/dist/app-linux
 make --no-print-directory rust-release-checksums|
 cd "@WORK@/dist" && sha256sum "app-linux-amd64" "app-linux-arm64" > checksums.txt|
 ### status 0
+### rust.mk rust-release.mk |  | rust-release-darwin-binaries
+test -n "" || { echo "RUST_RELEASE_DARWIN_PLATFORMS is empty; list the darwin/<arch> platforms to build" >&2; exit 1; }|
+test -z "" || { echo "RUST_RELEASE_DARWIN_PLATFORMS: not darwin/<arch>: " >&2; exit 1; }|
+if [ "$(uname -s)" != Darwin ]; then echo "rust-release-darwin-binaries builds natively and needs a macOS host (this is $(uname -s))" >&2; exit 1; fi|
+mkdir -p "@WORK@/dist"|
+### status 0
 ### rust.mk rust-release.mk |  | rust-zigbuild-install
 set -eu; \|
 case "$(uname -m)" in \|
@@ -276,6 +282,12 @@ RUSTFLAGS="--remap-path-prefix=@WORK@=/src --remap-path-prefix=/home/user/.cargo
 cp "@WORK@/target/aarch64-unknown-linux-musl/release/myapp" "@WORK@/dist/myapp-linux-arm64"|
 make --no-print-directory rust-release-checksums|
 cd "@WORK@/dist" && sha256sum "myapp-linux-amd64" "myapp-linux-arm64" > checksums.txt|
+### status 0
+### rust.mk rust-release.mk | RUST_STAMP_PREFIX=MYAPP BIN_NAME=myapp | rust-release-darwin-binaries
+test -n "" || { echo "RUST_RELEASE_DARWIN_PLATFORMS is empty; list the darwin/<arch> platforms to build" >&2; exit 1; }|
+test -z "" || { echo "RUST_RELEASE_DARWIN_PLATFORMS: not darwin/<arch>: " >&2; exit 1; }|
+if [ "$(uname -s)" != Darwin ]; then echo "rust-release-darwin-binaries builds natively and needs a macOS host (this is $(uname -s))" >&2; exit 1; fi|
+mkdir -p "@WORK@/dist"|
 ### status 0
 ### rust.mk rust-release.mk | RUST_STAMP_PREFIX=MYAPP BIN_NAME=myapp | rust-zigbuild-install
 set -eu; \|
