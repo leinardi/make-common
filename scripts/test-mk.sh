@@ -98,10 +98,12 @@ rust.mk|rust-run RUST_RUN_BIN=myapp ARGS=--help|cargo run --locked --bin "myapp"
 rust.mk|rust-run RUST_STAMP_PREFIX=MYAPP RUST_RUN_UNSTAMPED=1 RUST_RUN_BIN=myapp ARGS=--help GIT_VERSION=v1 GIT_COMMIT=c BUILD_DATE=d|MYAPP_VERSION="v1" MYAPP_COMMIT="c" MYAPP_DATE="d" cargo run --locked --config "target.'cfg(all())'.runner='env -u MYAPP_VERSION -u MYAPP_COMMIT -u MYAPP_DATE'" --bin "myapp" -- --help
 rust.mk|rust-run RUST_RUN_UNSTAMPED=1 RUST_RUN_BIN=myapp ARGS=--help|cargo run --locked --bin "myapp" -- --help
 rust.mk|rust-run RUST_STAMP_PREFIX=MYAPP RUST_RUN_BIN=myapp ARGS=--help GIT_VERSION=v1 GIT_COMMIT=c BUILD_DATE=d|MYAPP_VERSION="v1" MYAPP_COMMIT="c" MYAPP_DATE="d" cargo run --locked --bin "myapp" -- --help
-rust.mk|rust-deny|cargo deny --workspace check
-rust.mk|rust-deny-shipped RUST_DENY_SHIPPED=Cargo.toml:deny-shipped.toml|cargo deny --manifest-path "Cargo.toml" --config "deny-shipped.toml" check bans
-rust.mk|rust-deny-shipped RUST_DENY_SHIPPED=crates/a/Cargo.toml:deny-a.toml RUST_DENY_SHIPPED+=crates/b/Cargo.toml:deny-b.toml|cargo deny --manifest-path "crates/a/Cargo.toml" --config "deny-a.toml" check bans
-rust.mk|rust-deny-shipped RUST_DENY_SHIPPED=crates/a/Cargo.toml:deny-a.toml RUST_DENY_SHIPPED+=crates/b/Cargo.toml:deny-b.toml|cargo deny --manifest-path "crates/b/Cargo.toml" --config "deny-b.toml" check bans
+rust.mk|rust-deny|cargo deny --locked --workspace check
+rust.mk|rust-deny RUST_DENY_ARGS=--workspace RUST_DENY_ARGS+=--locked|cargo deny --locked --workspace check
+rust.mk|rust-deny RUST_DENY_ARGS=--locked RUST_DENY_ARGS+=--exclude-dev|cargo deny --locked --exclude-dev check
+rust.mk|rust-deny-shipped RUST_DENY_SHIPPED=Cargo.toml:deny-shipped.toml|cargo deny --locked --manifest-path "Cargo.toml" --config "deny-shipped.toml" check bans
+rust.mk|rust-deny-shipped RUST_DENY_SHIPPED=crates/a/Cargo.toml:deny-a.toml RUST_DENY_SHIPPED+=crates/b/Cargo.toml:deny-b.toml|cargo deny --locked --manifest-path "crates/a/Cargo.toml" --config "deny-a.toml" check bans
+rust.mk|rust-deny-shipped RUST_DENY_SHIPPED=crates/a/Cargo.toml:deny-a.toml RUST_DENY_SHIPPED+=crates/b/Cargo.toml:deny-b.toml|cargo deny --locked --manifest-path "crates/b/Cargo.toml" --config "deny-b.toml" check bans
 rust.mk|rust-build RUST_STAMP_PREFIX=MYAPP RUST_BUILD_ENV=|cargo build --workspace --all-targets --all-features --locked
 rust.mk|rust-dist BIN_NAME=myapp RUST_DIST_PROFILE=dist-local|cargo build --profile "dist-local" --locked --bin "myapp"
 rust.mk|rust-dist BIN_NAME=myapp RUST_DIST_PROFILE=dist-local|cp "target/dist-local/myapp" "dist/myapp"
@@ -230,8 +232,8 @@ deny_shipped() {
 		make --no-print-directory -s -C "$WORK" rust-deny-shipped "RUST_DENY_SHIPPED=$2" 2>&1
 }
 two_pairs="crates/a/Cargo.toml:deny-a.toml crates/b/Cargo.toml:deny-b.toml"
-expected_two="deny --manifest-path crates/a/Cargo.toml --config deny-a.toml check bans
-deny --manifest-path crates/b/Cargo.toml --config deny-b.toml check bans"
+expected_two="deny --locked --manifest-path crates/a/Cargo.toml --config deny-a.toml check bans
+deny --locked --manifest-path crates/b/Cargo.toml --config deny-b.toml check bans"
 if out=$(deny_shipped "" "") || ! grep -q 'RUST_DENY_SHIPPED is empty' <<<"$out" ||
 	[[ -s "$WORK/deny-calls" ]]; then
 	echo "FAIL - rust.mk: an empty RUST_DENY_SHIPPED does not stop before cargo"
@@ -256,7 +258,7 @@ else
 	echo "ok   - rust.mk: rust-deny-shipped checks each pair's bans in order and passes"
 fi
 if out=$(deny_shipped "1 0" "$two_pairs") ||
-	[[ $(<"$WORK/deny-calls") != "deny --manifest-path crates/a/Cargo.toml --config deny-a.toml check bans" ]]; then
+	[[ $(<"$WORK/deny-calls") != "deny --locked --manifest-path crates/a/Cargo.toml --config deny-a.toml check bans" ]]; then
 	echo "FAIL - rust.mk: a failing first pair does not stop rust-deny-shipped"
 	while IFS= read -r line; do printf '       %s\n' "$line"; done <<<"$out$(cat "$WORK/deny-calls")"
 	fail=1
