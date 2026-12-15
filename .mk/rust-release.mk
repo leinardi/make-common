@@ -217,11 +217,15 @@ rust-release-darwin-check: ## Fail unless RUST_RELEASE_DARWIN_PLATFORMS lists on
 
 .PHONY: rust-release-darwin-binaries
 rust-release-darwin-binaries: rust-release-darwin-check ## Build the native macOS release binaries (RUST_RELEASE_BINS) for RUST_RELEASE_DARWIN_PLATFORMS into dist/ (macOS host only)
-	$(MAKE) --no-print-directory rust-release-darwin-build
+	$(MAKE) --no-print-directory rust-release-darwin-build \
+	  RUST_RELEASE_DARWIN_PLATFORMS="$(RUST_RELEASE_DARWIN_PLATFORMS)" RUST_RELEASE_BINS="$(RUST_RELEASE_BINS)" \
+	  RUST_RELEASE_DIR="$(RUST_RELEASE_DIR)" RUST_RELEASE_PREREQS="$(RUST_RELEASE_PREREQS)"
 
-# The build itself, after RUST_RELEASE_PREREQS; run it through rust-release-darwin-binaries.
+# The build itself, after RUST_RELEASE_PREREQS; run it through rust-release-darwin-binaries. A new
+# make run does not inherit target-specific variables, so the parent passes the ones the build
+# reads, and the check runs again here: a build that lost its list refuses rather than build nothing.
 .PHONY: rust-release-darwin-build
-rust-release-darwin-build: $(RUST_RELEASE_PREREQS)
+rust-release-darwin-build: rust-release-darwin-check $(RUST_RELEASE_PREREQS)
 	mkdir -p "$(RUST_RELEASE_DIR)"
 	$(foreach platform,$(RUST_RELEASE_DARWIN_PLATFORMS),$(call _RUST_RELEASE_DARWIN_BINARY,$(platform)))
 

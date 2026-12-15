@@ -376,6 +376,30 @@ darwin_refuses_defaults "a platform that is not darwin/<arch>" "not darwin/<arch
 darwin_refuses_defaults "a host that is not macOS, under -j2 with a cargo prerequisite," \
 	"needs a macOS host (this is Linux)" Linux -j2 RUST_RELEASE_PREREQS=rust-build \
 	RUST_RELEASE_DARWIN_PLATFORMS=darwin/arm64
+# A consumer that sets the list for this target only, as a target-specific variable: the build in
+# its own make run still sees it.
+mkdir -p "$WORK/ts"
+cat >"$WORK/ts/Makefile" <<MAKEFILE
+REPO_ROOT := $WORK/ts
+include $ROOT/.mk/help.mk
+include $ROOT/.mk/rust.mk
+include $ROOT/.mk/rust-release.mk
+rust-release-darwin-binaries: RUST_RELEASE_DARWIN_PLATFORMS = darwin/arm64
+rust-release-darwin-binaries: RUST_RELEASE_BINS = agent
+MAKEFILE
+rm -rf "$WORK/darwin-target" "$WORK/darwin-dist"
+: >"$WORK/darwin-calls"
+if ! out=$(PATH="$WORK/darwin-bin:$PATH" FAKE_UNAME=Darwin DARWIN_CALLS="$WORK/darwin-calls" \
+	DARWIN_TARGET="$WORK/darwin-target" make --no-print-directory -s -C "$WORK/ts" \
+	rust-release-darwin-binaries RUST_RELEASE_RUSTFLAGS=F RUST_RELEASE_TARGET_DIR="$WORK/darwin-target" \
+	RUST_RELEASE_DIR="$WORK/darwin-dist" 2>&1) ||
+	[[ $(<"$WORK/darwin-dist/agent-darwin-arm64") != "aarch64-apple-darwin agent" ]]; then
+	echo "FAIL - rust-release.mk: a target-specific RUST_RELEASE_DARWIN_PLATFORMS does not reach the build"
+	while IFS= read -r line; do printf '       %s\n' "$line"; done <<<"$out$(cat "$WORK/darwin-calls")"
+	fail=1
+else
+	echo "ok   - rust-release.mk: a target-specific RUST_RELEASE_DARWIN_PLATFORMS reaches the build"
+fi
 expected_darwin="ZERO_AR_DATE=1 build --release --locked --target aarch64-apple-darwin --bin controller --bin agent
 ZERO_AR_DATE=1 build --release --locked --target x86_64-apple-darwin --bin controller --bin agent"
 if ! out=$(darwin_run Darwin "RUST_RELEASE_DARWIN_PLATFORMS=darwin/arm64 darwin/amd64" \
