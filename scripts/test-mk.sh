@@ -101,6 +101,8 @@ rust.mk|rust-run RUST_STAMP_PREFIX=MYAPP RUST_RUN_BIN=myapp ARGS=--help GIT_VERS
 rust.mk|rust-deny|set -- --workspace; for arg do shift; [ "$arg" = --locked ] || set -- "$@" "$arg"; done; \
 rust.mk|rust-deny|cargo deny --locked "$@" check
 rust.mk|rust-deny RUST_DENY_ARGS=--locked RUST_DENY_ARGS+=--exclude-dev|set -- --locked --exclude-dev; for arg do shift; [ "$arg" = --locked ] || set -- "$@" "$arg"; done; \
+rust.mk|rust-deny-offline|set -- --workspace; for arg do shift; case "$arg" in --locked|--offline|--frozen) ;; *) set -- "$@" "$arg" ;; esac; done; \
+rust.mk|rust-deny-offline|cargo deny --frozen "$@" check bans licenses sources
 rust.mk|rust-deny-shipped RUST_DENY_SHIPPED=Cargo.toml:deny-shipped.toml|cargo deny --locked --manifest-path "Cargo.toml" --config "deny-shipped.toml" check bans
 rust.mk|rust-deny-shipped RUST_DENY_SHIPPED=crates/a/Cargo.toml:deny-a.toml RUST_DENY_SHIPPED+=crates/b/Cargo.toml:deny-b.toml|cargo deny --locked --manifest-path "crates/a/Cargo.toml" --config "deny-a.toml" check bans
 rust.mk|rust-deny-shipped RUST_DENY_SHIPPED=crates/a/Cargo.toml:deny-a.toml RUST_DENY_SHIPPED+=crates/b/Cargo.toml:deny-b.toml|cargo deny --locked --manifest-path "crates/b/Cargo.toml" --config "deny-b.toml" check bans
@@ -287,6 +289,35 @@ for args in '--workspace' '--workspace --locked' '--workspace "--locked"' "--loc
 		echo "ok   - rust.mk: rust-deny with RUST_DENY_ARGS=$args passes exactly one --locked"
 	fi
 done
+
+# rust-deny-offline for real, against the same fake cargo: cargo-deny sees exactly one --frozen
+# (never --locked or --offline beside it, which it would refuse or repeat), every other argument
+# kept in order, and only the three offline checks.
+rust_deny_offline() {
+	: >"$WORK/deny-calls"
+	PATH="$WORK/deny-bin:$PATH" DENY_CALLS="$WORK/deny-calls" \
+		make --no-print-directory -s -C "$WORK" rust-deny-offline "RUST_DENY_ARGS=$1" 2>&1
+}
+for args in '--workspace' '--workspace --locked' '--offline --workspace "--frozen"' "--frozen --workspace --exclude-dev '--locked'"; do
+	expected="deny --frozen --workspace check bans licenses sources"
+	[[ "$args" == *--exclude-dev* ]] && expected="deny --frozen --workspace --exclude-dev check bans licenses sources"
+	if ! out=$(rust_deny_offline "$args") || [[ $(<"$WORK/deny-calls") != "$expected" ]]; then
+		echo "FAIL - rust.mk: rust-deny-offline with RUST_DENY_ARGS=$args does not run: $expected"
+		while IFS= read -r line; do printf '       %s\n' "$line"; done <<<"$out$(cat "$WORK/deny-calls")"
+		fail=1
+	else
+		echo "ok   - rust.mk: rust-deny-offline with RUST_DENY_ARGS=$args passes one --frozen and no advisories"
+	fi
+done
+# A file named after the target must not stand in for it: the target is phony.
+touch "$WORK/rust-deny-offline"
+if ! out=$(rust_deny_offline '--workspace') || [[ ! -s "$WORK/deny-calls" ]]; then
+	echo "FAIL - rust.mk: a file named rust-deny-offline stops the target from running"
+	fail=1
+else
+	echo "ok   - rust.mk: rust-deny-offline runs even with a file of its name (phony)"
+fi
+rm -f "$WORK/rust-deny-offline"
 
 # rust-release-darwin-binaries for real, against a fake uname that answers FAKE_UNAME and a fake
 # cargo that logs each call's arguments to DARWIN_CALLS (a metadata read fails, after the log)
