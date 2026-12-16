@@ -41,7 +41,7 @@ trap 'rm -rf "$WORK"' EXIT
 FIXED=(GIT_COMMIT=abc123 GIT_VERSION=v1.2.3 BUILD_DATE=2026-01-02T03:04:05Z)
 unset CARGO_TARGET_DIR RUSTDOCFLAGS MAKEFLAGS MFLAGS
 
-RUST_TARGETS="rust-build rust-dist rust-run rust-test rust-clippy rust-fmt rust-fmt-check rust-doc rust-deny verify-rust"
+RUST_TARGETS="rust-build rust-dist rust-run rust-test rust-clippy rust-fmt rust-fmt-check rust-doc rust-deny rust-deny-offline verify-rust"
 RUST_RELEASE_TARGETS="rust-zigbuild-check rust-release-binaries rust-release-checksums rust-release-dist rust-release-darwin-binaries rust-zigbuild-install"
 # rust-release.mk asks rustc for its sysroot and commit, cargo for its target directory, and reads
 # HOME and CARGO_HOME, for the remapped paths and the copies: those are the machine's, so a fake
