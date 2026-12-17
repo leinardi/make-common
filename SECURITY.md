@@ -18,9 +18,10 @@ otherwise.
 
 ## Scope
 
-In scope: the snippets under `.mk/` and `scripts/bootstrap-mk-common.sh`, which consumers download
-and run. A way to make them run something other than what they document (injection through a
-variable, a download that is not the pinned tag, a write outside `.mk/`) is a vulnerability.
+In scope: the snippets under `.mk/`, `scripts/bootstrap-mk-common.sh` and the pre-commit hook
+`scripts/check-license-headers.sh`, which consumers download and run. A way to make them run
+something other than what they document (injection through a variable, a download that is not the
+pinned tag, a write outside `.mk/`) is a vulnerability.
 
 ## Security model
 

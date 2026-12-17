@@ -60,15 +60,25 @@ Read every changed snippet in full, the stated intent (`git log --oneline` for t
   download or write straight into `.mk/` reopens the half-updated window
   (`scripts/test-bootstrap.sh` must still pass, and must fail against the old behaviour).
 
+### The published hook
+
+- `scripts/check-license-headers.sh` runs from pre-commit's clone against a consumer's repository: a
+  path taken from `$0`, a bash 4 feature, or an awk regular expression with a `{n}` interval is a
+  finding.
+- A keyword of `.license-headers.conf` that changes its meaning, or a default that becomes stricter,
+  breaks consumers inside `v1`. A way for the check to pass without having read the files (a failed
+  git or awk, a rule silently ignored) is **critical**.
+
 ### Commits and releases
 
 `svu` derives the release from the commit types since the last tag, and every commit lands as it is
-(merge commits). A change to what a fetched file (`.mk/*.mk`, `scripts/bootstrap-mk-common.sh`)
-does, typed `chore`, `docs`, `refactor` or `perf`, never reaches consumers on its own: a finding. So
-is a `feat`/`fix` on a change consumers do not receive (CI, docs, tests), which cuts a release with
-nothing in it, a stray `!` or `BREAKING CHANGE:` footer that cuts a major inside `v1`, and a subject
-with a word ending in `feat` or `fix` right before a colon (`prefix:`), which `svu` counts as `fix`.
-Comment-only changes to fetched files may be `docs` or `chore` (`AGENTS.md`, commit messages).
+(merge commits). A change to what a fetched file (`.mk/*.mk`, `scripts/bootstrap-mk-common.sh`) or
+the published hook does, typed `chore`, `docs`, `refactor` or `perf`, never reaches consumers on its
+own: a finding. So is a `feat`/`fix` on a change consumers do not receive (CI, docs, tests), which
+cuts a release with nothing in it, a stray `!` or `BREAKING CHANGE:` footer that cuts a major inside
+`v1`, and a subject with a word ending in `feat` or `fix` right before a colon (`prefix:`), which
+`svu` counts as `fix`. Comment-only changes to fetched files may be `docs` or `chore` (`AGENTS.md`,
+commit messages).
 
 ## Adversarial passes
 

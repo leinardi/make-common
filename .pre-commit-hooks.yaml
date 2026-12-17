@@ -1,0 +1,13 @@
+# The hooks a repository can take from this one with "repo: https://github.com/leinardi/make-common".
+# README.md, "The licence header hook", documents the configuration it reads.
+
+- id: check-license-headers
+  name: license headers
+  description: Every governed file carries the license header .license-headers.conf asks for
+  entry: scripts/check-license-headers.sh
+  language: script
+  # The check reads the whole tree, so it takes no file names and always runs. Pinned to one stage
+  # because always_run makes a hook eligible at every installed stage, commit-msg among them.
+  pass_filenames: false
+  always_run: true
+  stages: [pre-commit]

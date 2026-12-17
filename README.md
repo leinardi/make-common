@@ -11,6 +11,7 @@ in public projects.
 * Modular `.mk` files you can mix and match
 * Automatic bootstrap on first `make` run
 * Version-pinned to avoid unexpected changes
+* A [pre-commit hook](#-the-licence-header-hook) that checks licence headers
 
 ---
 
@@ -116,6 +117,97 @@ from; `Makefile.sample` does not, because it becomes the consumer's own `Makefil
 
 The bootstrap fetches the exact commit the tag resolves to and installs nothing unless every
 download succeeded, so a failed refresh leaves `.mk/` as it was.
+
+---
+
+## 🪪 The licence header hook
+
+This repository is also a [pre-commit](https://pre-commit.com/) hook repository with one hook,
+`check-license-headers`. It fails when a tracked source file does not carry the licence header its
+repository asks for, and lists every such file. It needs bash, git, awk and coreutils.
+
+1. Add the hook to `.pre-commit-config.yaml`, pinned to a release: pre-commit does not follow a
+   moving tag such as `v1`.
+
+   ```yaml
+     - repo: https://github.com/leinardi/make-common
+       rev: v1.21.0
+       hooks:
+         - id: check-license-headers
+   ```
+
+2. Write `.license-headers.conf` at the root of the repository:
+
+   ```text
+   # Generated from the API specification.
+   exempt web/src/api/types.gen.ts
+
+   license MIT
+     govern *.sh
+     govern *.rs
+     govern .mk/*.mk
+     govern Makefile
+     line MIT License
+     regex ^Copyright \(c\) [0-9]{4}(-[0-9]{4})? Jane Doe$
+     text Permission is hereby granted, free of charge, to any person obtaining a copy
+   ```
+
+3. Run `pre-commit run check-license-headers --all-files --verbose`. `--verbose` also shows the
+   notes of a passing run, on the patterns that match no file.
+
+Each line of the file is a keyword and its value, up to the end of the line. Indentation does not
+matter, and a line starting with `#` is a comment. A malformed file is refused, with the number of
+each wrong line, and nothing is checked.
+
+| Keyword | Meaning |
+| --- | --- |
+| `exempt PATTERN` | These files are not judged, whatever the licence. Comes before the first `license` |
+| `license NAME` | Starts the rules of one licence; every keyword below belongs to the last `license`. A file is held to the first licence that governs it, so a special case goes above the general one |
+| `govern PATTERN` | These files need this header |
+| `govern-scripts` | So does every file with no extension that starts with `#!` |
+| `line TEXT` | One line of the header is exactly this text |
+| `text TEXT` | One line of the header contains this text |
+| `regex ERE` | One line of the header matches this extended regular expression. Use it for the copyright line, with `^` and `$` |
+| `forbid TEXT` | No line of the header contains this text, e.g. the notice of the licence a file was relicensed from |
+| `window N` | How many of the first lines of a file the header must sit in (default 30) |
+| `after-docstring PATTERN` | In these Python files the window starts after the shebang and the module docstring |
+| `provenance-start TEXT` | A header line that starts with this text, e.g. `Adapted from`, names the source of a file taken from elsewhere. No file needs one |
+| `provenance-regex ERE` | What such a statement must match. Goes with `provenance-start` |
+| `provenance-lines N` | How many lines the statement may wrap over, joined with one space (default 1) |
+
+A licence needs at least one `govern` or `govern-scripts`, and one `line`, `text` or `regex`. All of
+them must hold. Lines are compared without their comment marker (`#`, `//`, `/*`, `*`, `--`, `;`,
+`%` or `<!--`) and the blanks around it, so one rule serves every language.
+
+Each `govern`, `exempt` and `after-docstring` line holds one pattern, unquoted and with no comment
+after it. A value that would silently match nothing, or less than it seems to, is refused:
+
+* a pattern with a space, any of `{ } ( ) , ; | " ' \`, a leading `!`, a `[` without its `]`, or
+  `**`. Write one line per pattern, and `?` for such a character in a name;
+* a `forbid` or `provenance-start` that begins with a comment marker, is wrapped in quotes, or has a
+  `#` after a blank, as a trailing comment has.
+
+A pattern without a slash is compared with the file name, in any directory: `*.sh`, `Makefile`. A
+pattern with a slash is compared with the whole path from the root: `/Makefile` is the one at the
+root, `vendor/` everything below that directory, `*/testdata/*.rs` the Rust files below a `testdata`
+directory. `*` stands for any text, slashes included, `?` for one character and `[ab]` for one of a
+set.
+
+What the hook does beside that:
+
+* It judges the files git tracks, staged ones included, as they are in the working tree. Symbolic
+  links are skipped: a link's target is judged only if a pattern governs its own name.
+* Where the `Makefile` sets `MK_COMMON_FILES`, it skips the snippets named there and
+  `scripts/bootstrap-mk-common.sh`, which carry make-common's own header.
+* A `govern` pattern with a slash that matches no tracked file is an error, since it is a typo or a
+  leftover, and so is one that is the bare name of a directory (`web` for `web/`). Any other pattern
+  that matches nothing is only named in a note: `*.tsx` may be waiting
+  for the first such file.
+* It fails when an earlier licence already governs every file of a `govern` pattern with a slash, or
+  of a whole licence: the special case belongs above the general one. For any other pattern that is
+  a note.
+* It fails when no file is governed at all, when git cannot list the files, and when a governed file
+  cannot be read, also because a directory above it cannot be searched.
 
 ---
 
