@@ -170,7 +170,7 @@ each wrong line, and nothing is checked.
 | `regex ERE` | One line of the header matches this extended regular expression. Use it for the copyright line, with `^` and `$` |
 | `forbid TEXT` | No line of the header contains this text, e.g. the notice of the licence a file was relicensed from |
 | `window N` | How many of the first lines of a file the header must sit in (default 30) |
-| `after-docstring PATTERN` | In these Python files the window starts after the shebang and the module docstring |
+| `after-docstring PATTERN` | In these Python files the window starts after the shebang and the module docstring, and after the comments before that docstring, where the header may stand too |
 | `provenance-start TEXT` | A header line that starts with this text, e.g. `Adapted from`, names the source of a file taken from elsewhere. No file needs one |
 | `provenance-regex ERE` | What such a statement must match. Goes with `provenance-start` |
 | `provenance-lines N` | How many lines the statement may wrap over, joined with one space (default 1) |
@@ -196,9 +196,13 @@ set.
 What the hook does beside that:
 
 * It judges the files git tracks, staged ones included, as they are in the working tree. Symbolic
-  links are skipped: a link's target is judged only if a pattern governs its own name.
+  links, and paths below one, are skipped: a link's target is judged only if a pattern governs its
+  own name.
 * Where the `Makefile` sets `MK_COMMON_FILES`, it skips the snippets named there and
-  `scripts/bootstrap-mk-common.sh`, which carry make-common's own header.
+  `scripts/bootstrap-mk-common.sh`, which carry make-common's own header. It reads the list
+  without running make, and stops with an error when it cannot tell: set it with a plain `:=` or
+  `+=` and literal names, outside any conditional and above its first use. Files included after
+  that use are not read, so they must not change the list.
 * A `govern` pattern with a slash that matches no tracked file is an error, since it is a typo or a
   leftover, and so is one that is the bare name of a directory (`web` for `web/`). Any other pattern
   that matches nothing is only named in a note: `*.tsx` may be waiting

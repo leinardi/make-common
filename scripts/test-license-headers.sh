@@ -307,6 +307,14 @@ git -C "$R" add src/link.rs
 with_file src/a.rs "$BAD" "its governed target is, under its own name only" 1 src/a.rs
 git -C "$R" rm -qf src/link.rs
 
+put moved/x.rs "$BAD"
+mv "$R/moved" "$WORK/moved"
+ln -s "$WORK/moved" "$R/moved"
+run
+expect "a path below a directory replaced by a link is not judged" 0
+git -C "$R" rm -q --cached moved/x.rs
+rm -f "$R/moved"
+
 # In a merge conflict the index names the path once per side.
 OWN=$(git -C "$R" hash-object -w "$R/src/lib.rs")
 git -C "$R" rm -q --cached src/lib.rs
@@ -358,6 +366,116 @@ run
 expect "a list that is commented out exempts nothing" 1 \
 	.mk/help.mk .mk/pre-commit.mk .mk/rust.mk .mk/web.mk scripts/bootstrap-mk-common.sh
 
+
+# What counts is the value the bootstrap gets, so .mk/local.mk has no header from here on.
+put .mk/local.mk "$BAD"
+ALL='help.mk rust.mk pre-commit.mk web.mk'
+# shellcheck disable=SC2016  # make expands it
+CALL='MK_COMMON_BOOTSTRAP := $(shell "$(MK_COMMON_BOOTSTRAP_SCRIPT)" \
+  "$(MK_COMMON_DIR)" \
+  "$(MK_COMMON_FILES)")'
+# makefile <name> <lines> <status> [<file>...]: a run with these lines in the Makefile.
+makefile() {
+	local name="$1"
+	put Makefile "$GOOD"$'\n'"$2"
+	shift 2
+	run
+	expect "$name" "$@"
+}
+makefile "a := replaces the names before it" "MK_COMMON_FILES := local.mk
+MK_COMMON_FILES := $ALL
+$CALL" 1 .mk/local.mk
+makefile "a = does too, also with no bootstrap call" "MK_COMMON_FILES = local.mk
+MK_COMMON_FILES = $ALL" 1 .mk/local.mk
+makefile "a ?= after a := sets nothing" "MK_COMMON_FILES := $ALL
+MK_COMMON_FILES ?= local.mk
+$CALL" 1 .mk/local.mk
+makefile "a comment runs over a continued line" "MK_COMMON_FILES := $ALL # not \\
+MK_COMMON_FILES += local.mk
+$CALL" 1 .mk/local.mk
+makefile "a += before the bootstrap call counts" "MK_COMMON_FILES := $ALL
+MK_COMMON_FILES += local.mk
+$CALL" 0
+makefile "an export counts" "export MK_COMMON_FILES := $ALL local.mk
+$CALL" 0
+makefile "an include before a plain := does not matter" "include settings.mk
+MK_COMMON_FILES := $ALL local.mk
+$CALL" 0
+makefile "nor does one after the first use, or a recipe" "MK_COMMON_FILES := $ALL local.mk
+$CALL
+include \$(addprefix .mk/,\$(MK_COMMON_FILES))
+update:
+ifdef VERBOSE
+	@echo updating
+endif
+	MK_COMMON_FILES=\"\$(MK_COMMON_FILES)\" ./scripts/bootstrap.sh" 0
+makefile "a name that only contains MK_COMMON_FILES is another variable" "X := \$(MK_COMMON_FILES_DIR)
+MK_COMMON_FILES := $ALL local.mk" 0
+
+# unclear <name> <lines> <text>: the Makefile is refused, with the text as the reason.
+unclear() {
+	makefile "$1" "$2" 2
+	says "$1, why" "cannot tell which files MK_COMMON_FILES names without running make: Makefile $3"
+}
+unclear "a list in another variable" "MK_COMMON_FILES := $ALL \$(MORE)
+$CALL" "line 2 holds more than plain file names"
+unclear "a list in a conditional" "MK_COMMON_FILES := $ALL
+ifdef MORE
+MK_COMMON_FILES += local.mk
+endif
+$CALL" "line 4 sets it inside a conditional"
+unclear "a list in the body of a define" "MK_COMMON_FILES := $ALL
+define HELP
+MK_COMMON_FILES += local.mk
+endef
+$CALL" "line 4 sets it inside a conditional or a define"
+unclear "a list from a command" "MK_COMMON_FILES != ls .mk
+$CALL" "line 2 sets it with override, private or !="
+unclear "a list set with override" "override MK_COMMON_FILES := $ALL
+$CALL" "line 2 sets it with override"
+unclear "a list set with define" "define MK_COMMON_FILES
+$ALL
+endef
+$CALL" "line 2 sets it with eval, define"
+unclear "a list set with eval" "\$(eval MK_COMMON_FILES := $ALL)
+$CALL" "line 2 sets it with eval"
+unclear "a list undefined" "MK_COMMON_FILES := $ALL
+undefine MK_COMMON_FILES
+$CALL" "line 3 sets it with eval, define or undefine"
+unclear "an include between the list and its use" "MK_COMMON_FILES := $ALL
+include settings.mk
+$CALL" "line 3 includes a file that may set it"
+unclear "an include after the list, which only a recipe uses" "MK_COMMON_FILES := $ALL
+include settings.mk
+update:
+	./scripts/bootstrap.sh \"\$(MK_COMMON_FILES)\"" "line 3 includes a file that may set it"
+
+# However the list reaches the bootstrap, what is added below does not.
+while IFS= read -r use; do
+	unclear "a list changed below: $use" "MK_COMMON_FILES := $ALL
+$use
+MK_COMMON_FILES += local.mk" "line 4 sets it after its use on line 3"
+done <<'EOF'
+X := $(shell $(S) "$(MK_COMMON_FILES)")
+X = $(shell $(S) "$(MK_COMMON_FILES)")
+BOOT != ./scripts/bootstrap.sh "$(MK_COMMON_FILES)"
+BOOT := $(shell ./scripts/bootstrap.sh $(MK_COMMON_FILES:%=%))
+BOOT := $(shell X="a#b" ./scripts/bootstrap.sh "$(MK_COMMON_FILES)")
+	BOOT := $(shell ./scripts/bootstrap.sh "$(MK_COMMON_FILES)")
+LIST := $(MK_COMMON_FILES)
+EOF
+unclear "a list replaced below the bootstrap call" "MK_COMMON_FILES := $ALL
+$CALL
+MK_COMMON_FILES := local.mk" "line 6 sets it after its use on line 3"
+unclear "a list changed below a call in a conditional" "MK_COMMON_FILES := $ALL
+ifdef NEVER
+$CALL
+endif
+MK_COMMON_FILES := local.mk" "line 8 sets it after its use on line 4"
+unclear "a list changed after a tab, with no rule above" "MK_COMMON_FILES := $ALL
+$CALL
+	MK_COMMON_FILES += local.mk" "line 6 sets it after its use on line 3"
+
 echo "# file names"
 
 new_repo names
@@ -394,6 +512,28 @@ printf 'x\n' | tee "$R/n1000.rs" "$R/n1300.rs" >"$R/n1600.rs"
 git -C "$R" add -A
 run
 expect "more files than one awk process reads" 1 n1000.rs n1300.rs n1600.rs
+
+# An awk that takes no more than the 128 KiB of operands that every Linux grants.
+cat >"$WORK/bin/awk" <<EOF
+#!/bin/sh
+all="\$*"
+[ "\${#all}" -lt 131072 ] || exit 126
+exec "$(command -v awk)" "\$@"
+EOF
+chmod +x "$WORK/bin/awk"
+new_repo long
+conf 'license Own
+  govern *.rs
+  regex ^Copyright [0-9]{4} Ann Author\.$'
+LONG=$(printf '%0200d' 0)
+mkdir -p "$R/$LONG/$LONG"
+for i in $(seq 100 399); do printf '%s\n' "$GOOD" >"$R/$LONG/$LONG/$LONG$i.rs"; done
+printf 'x\n' | tee "$R/$LONG/$LONG/$LONG"100.rs >"$R/$LONG/$LONG/$LONG"399.rs
+git -C "$R" add -A
+PATH="$WORK/bin:$PATH" run
+expect "more bytes of file names than one command line holds" 1 \
+	"$LONG/$LONG/$LONG"100.rs "$LONG/$LONG/$LONG"399.rs
+rm "$WORK/bin/awk"
 
 echo "# kinds of rule"
 
@@ -442,7 +582,25 @@ with_file b.py $'#!/usr/bin/env python3\n"""Doc.\n\nMore.\nAnd more.\n"""\n\n'"$
 with_file b.py $'r"""One line."""\n\n'"$HEAD" "a header after a docstring of one line" 0
 with_file b.py $'"""Doc."""\n\n\n'"$HEAD" "a header too far below the docstring" 1 b.py
 with_file b.py $'"""Doc.\n'"$HEAD"$'\n"""' "a header inside the docstring" 1 b.py
+with_file b.py $'\'\'\'Doc.\n\nIt says """.\nMore.\n\'\'\'\n'"$HEAD" "a header after a docstring in single quotes" 0
+with_file b.py $'\'\'\'Doc.\n'"$HEAD"$'\n\'\'\'' "a header inside a docstring in single quotes" 1 b.py
+with_file b.py $'#!/usr/bin/env python3\n# -*- coding: utf-8 -*-\n\n# A note.\n"""Doc.\n\nMore.\n"""\n\n'"$HEAD" \
+	"a header after comments and a docstring" 0
+with_file b.py $'# A note.\n"""Doc.\n'"$HEAD"$'\n"""' "a header inside a docstring after a comment" 1 b.py
+with_file b.py "$HEAD"$'\n\n"""Doc."""' "a header before the docstring" 0
+with_file b.py $'#\n#\n'"$HEAD"$'\nx = 1' "comments with no docstring after them take room" 1 b.py
+with_file b.py $'#\n#\n'"$HEAD" "so do they in a file of comments only" 1 b.py
 with_file b.py $'x = 1\n"""Doc."""\n'"$HEAD" "a string that is no docstring gets no room" 1 b.py
+
+with_file b.py "$(printf '%s\n' "$HEAD" | sed $'s/$/\r/')" "a header with CRLF line ends" 0
+with_file b.py "$(printf '%s\n' "$HEAD" | sed $'s/$/\r\r/')" "only one CR is part of the line end" 1 b.py
+put moved/tool $'#!/bin/sh\necho'
+mv "$R/moved" "$WORK/moved-tool"
+ln -s "$WORK/moved-tool" "$R/moved"
+run
+expect "a script below a directory replaced by a link is not judged" 0
+git -C "$R" rm -q --cached moved/tool
+rm -f "$R/moved"
 
 echo "# provenance"
 
@@ -490,6 +648,15 @@ conf "$PROVENANCE
 with_file b.rs "$H
 $WRAPPED" "a statement longer than provenance-lines" 1 b.rs
 
+conf "$PROVENANCE
+  provenance-lines 3
+  govern *.py
+  after-docstring *.py"
+with_file b.py '# The License
+# Adapted from repo/src/a.rs at 0123abc,
+"""Doc."""
+# MIT, Copyright (c) 2026 Ann Author' "a statement does not run on across a docstring" 1 b.py
+
 echo "# patterns that match nothing"
 
 new_repo stale
@@ -513,6 +680,16 @@ for pattern in 'vendor/' '*.tsx' 'a file with no extension' '*.py'; do
 	says "but are named: $pattern" "note: no tracked file matches $pattern"
 done
 silent_on "a pattern that matches is not named" 'matches *.rs'
+put moved/tool $'#!/bin/sh\necho'
+mv "$R/moved" "$WORK/moved-script"
+ln -s "$WORK/moved-script" "$R/moved"
+conf "$BASE
+  govern-scripts"
+run
+expect "a script below a directory replaced by a link" 0
+says "is not read as one" "note: no tracked file matches a file with no extension"
+git -C "$R" rm -q --cached moved/tool
+rm -f "$R/moved"
 # The only file a pattern matches may be exempt: the pattern is still no typo.
 conf "exempt /a.rs
 $BASE
@@ -695,6 +872,7 @@ refused "a provenance expression without its start" "$BASE
 refused "every malformed line is reported" "$BASE
   window ten
   goven *.sh" ".license-headers.conf:5: unknown keyword"
+says "with the others" ".license-headers.conf:4: window needs a number"
 printf 'license Own\r\n\tgovern\t*.rs\r\n  line The License' >"$R/.license-headers.conf"
 run
 expect "tabs, CRLF and a last line without a newline are read" 0

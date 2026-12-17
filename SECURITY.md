@@ -5,6 +5,11 @@
 Only the latest release gets security fixes, and consumers pick it up through the moving `v1` tag
 with `make mk-common-update`. Released `vX.Y.Z` tags are immutable and are never re-pointed.
 
+That command does not update the `check-license-headers` hook, which pre-commit runs at the release
+pinned as `rev` in the consumer's `.pre-commit-config.yaml`. To get a fix of the hook, set `rev` to
+the latest release, by hand or with
+`pre-commit autoupdate --repo https://github.com/leinardi/make-common`.
+
 ## Reporting a vulnerability
 
 Report it privately through GitHub's

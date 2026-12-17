@@ -59,8 +59,10 @@ DEFAULT_WINDOW=30
 # The separator of the lines of a file's window (ASCII unit separator).
 FIELD=$'\x1f'
 # How many files one awk process reads: enough to make its start-up cheap, and few enough to stay
-# below the system's limit on the length of a command line.
+# below the system's limit on the length of a command line, which counts bytes: 128 KiB, environment
+# included, is the least that Linux grants.
 CHUNK=500
+CHUNK_BYTES=65536
 
 # 1 is for a file that breaks a rule; 2 is for a check that could not be made.
 die() {
@@ -368,6 +370,69 @@ read_conf() {
 # MK_COMMON_FILES, make-common itself among them, has no such file.
 common_files=()
 
+# Prints the files that the assignments of MK_COMMON_FILES add up to, or a ! and the reason why only
+# make could tell: an exemption too many would pass a file without a word. Every mention of the name
+# outside a recipe, other than an assignment, counts as the call that fetches the files, so no
+# assignment may follow one.
+fetched_files() {
+	awk '
+		function give_up(why) { if (unknown == "") unknown = "line " start " " why }
+		function read_line(line,    name, value) {
+			# Newer releases of make take a # inside a function call as text.
+			if (line !~ /^[^#]*([$][({]|\\#)/) sub(/#.*/, "", line)
+			if (line ~ /^[[:space:]]*$/ || (recipe && line ~ /^\t/)) return
+
+			if (line ~ /^[[:space:]]*((export|override)[[:space:]]+)*(ifeq|ifneq|ifdef|ifndef|define)[[:space:](]/) depth++
+			if (line ~ /^[[:space:]]*(endif|endef)([[:space:]]|$)/) depth--
+			# A recipe goes on after a conditional line, and ends at any other that is no rule.
+			if (line !~ /^[[:space:]]*(ifeq|ifneq|ifdef|ifndef|else|endif)([[:space:](]|$)/)
+				recipe = (line ~ /:/ && line !~ /^[^:=]*[:?+!]*=/)
+
+			if (line !~ /^[[:space:]]*([a-z]+[[:space:]]+)*MK_COMMON_FILES[[:space:]]*[:?+!]*=/) {
+				if (line ~ /(eval[[:space:]].*|define[[:space:]]+)MK_COMMON_FILES/) give_up("sets it with eval, define or undefine")
+				if (!used && line ~ /(^|[^A-Za-z0-9_])MK_COMMON_FILES([^A-Za-z0-9_]|$)/) used = start
+				if (!used && line ~ /^[[:space:]]*(-include|sinclude|include)[[:space:]]/) included = start
+				return
+			}
+
+			name = value = line
+			sub(/=.*/, "", name)
+			sub(/^[^=]*=/, "", value)
+			if (name ~ /[?]$/ && assigned) return
+			if (used) give_up("sets it after its use on line " used)
+			if (depth) give_up("sets it inside a conditional or a define")
+			if (name ~ /override|private|!$/) give_up("sets it with override, private or !=")
+			if (value ~ /[^A-Za-z0-9_.+\/[:space:]-]/) give_up("holds more than plain file names")
+			if (name !~ /[?+]$/) {
+				files = ""
+				included = 0
+			}
+			assigned = 1
+			files = files " " value
+		}
+		{
+			sub(/\r$/, "")
+			if (!more) start = NR
+			# A comment runs over a continued line too, so the lines are joined first.
+			more = sub(/\\$/, " ")
+			buffer = buffer $0
+			if (!more) {
+				read_line(buffer)
+				buffer = ""
+			}
+		}
+		END {
+			if (buffer != "") read_line(buffer)
+			if (assigned && included) {
+				start = included
+				give_up("includes a file that may set it")
+			}
+			if (unknown != "") print "!" unknown
+			else print files
+		}
+	' Makefile
+}
+
 read_common_files() {
 	local names name
 
@@ -375,19 +440,10 @@ read_common_files() {
 		return
 	fi
 
-	# The value runs over its backslash-continued lines, and ends at a comment, as in make.
-	names="$(awk '
-		!reading && /^ *MK_COMMON_FILES[[:space:]]*(:|::|:::|\?|\+)?=/ {
-			sub(/^[^=]*=/, "")
-			reading = 1
-		}
-		reading {
-			more = sub(/\\$/, "")
-			if (sub(/#.*/, "")) more = 0
-			print
-			reading = more
-		}
-	' Makefile)" || die "cannot read MK_COMMON_FILES from the Makefile"
+	names="$(fetched_files)" || die "cannot read MK_COMMON_FILES from the Makefile"
+	if [[ $names == "!"* ]]; then
+		die "cannot tell which files MK_COMMON_FILES names without running make: Makefile ${names#!}; set it with a plain := or += and literal names, above its first use"
+	fi
 
 	for name in $names; do
 		common_files[${#common_files[@]}]=".mk/$name"
@@ -420,11 +476,23 @@ is_hidden() {
 	return 1
 }
 
+# Says whether a path is a symbolic link or lies below one. git lists neither what a link leads to nor
+# what is reached through it: a path below a directory since replaced by a link is a deleted file.
+is_linked() {
+	local part="$1"
+	while [[ ! -L $part ]]; do
+		if [[ $part != */* ]]; then
+			return 1
+		fi
+		part="${part%/*}"
+	done
+}
+
 # A file with no extension says what it is in its first two bytes. One that cannot be read may be a
 # script, so it counts as one, and sort_path reports it.
 is_script() {
 	local magic=""
-	if [[ ${1##*/} == *.* || -L $1 ]]; then
+	if [[ ${1##*/} == *.* ]] || is_linked "$1"; then
 		return 1
 	fi
 	if [[ ! -f $1 ]]; then
@@ -479,9 +547,9 @@ sort_path() {
 	done
 
 	# A tracked file deleted in the working tree is not this check's concern, nor is a submodule, or
-	# a symbolic link: it has no text of its own, and its target is judged only if it is tracked and
-	# governed under its own name.
-	if [[ $license -lt 0 || $exempted -eq 1 || -L $path ]] || is_common_file "$path"; then
+	# a symbolic link or what lies below one: it has no text of its own, and the target is judged only
+	# if it is tracked and governed under its own name.
+	if [[ $license -lt 0 || $exempted -eq 1 ]] || is_linked "$path" || is_common_file "$path"; then
 		return
 	fi
 	if [[ ! -f $path ]] && ! is_hidden "$path"; then
@@ -537,32 +605,54 @@ read_windows() {
 	local first="$1" window="$2" docstring="$3"
 	shift 3
 	awk -v first="$first" -v window="$window" -v docstring="$docstring" -v field="$FIELD" '
+		# A line without its comment marker and the blanks around it.
+		function bare(line) {
+			sub(/^[[:space:]]*(#+|\/\/+!?|\/\*+!?|\*+|--+|;+|%+|<!--+)?[[:space:]]*/, "", line)
+			return line
+		}
+		function finish() {
+			if (state == "before") record = record lead
+			if (record != "") print record
+		}
 		BEGIN { for (i = 1; i < ARGC; i++) number[ARGV[i]] = first + i - 1 }
 		FNR == 1 {
-			if (record != "") print record
+			finish()
 			record = number[FILENAME]
 			taken = 0
+			lead = ""
 			state = docstring ? "before" : "window"
 			# The window of a Python file starts after its shebang and module docstring.
 			if (docstring && /^#!/) next
 		}
+		{ sub(/\r$/, "") }
+		# Comments and blank lines may precede a docstring. Whether one follows decides what they are:
+		# the start of the window, or lines that a header may stand in too but that take no room from
+		# the window after the docstring.
 		state == "before" {
+			if (/^[[:space:]]*(#|$)/) {
+				if (++taken <= window) lead = lead field bare($0)
+				next
+			}
+			record = record lead
 			state = "window"
-			if ($0 ~ /^[rRuU]?"""/) {
-				if (!index(substr($0, index($0, "\"\"\"") + 3), "\"\"\"")) state = "docstring"
+			text = $0
+			sub(/^[rRuU]/, "", text)
+			quotes = substr(text, 1, 3)
+			if (quotes == "\"\"\"" || quotes == "\047\047\047") {
+				if (!index(substr(text, 4), quotes)) state = "docstring"
+				# An empty line keeps a statement from running on from one side to the other.
+				if (lead != "") record = record field
+				taken = 0
 				next
 			}
 		}
 		state == "docstring" {
-			if (index($0, "\"\"\"")) state = "window"
+			if (index($0, quotes)) state = "window"
 			next
 		}
 		++taken > window { nextfile }
-		{
-			sub(/^[[:space:]]*(#+|\/\/+!?|\/\*+!?|\*+|--+|;+|%+|<!--+)?[[:space:]]*/, "")
-			record = record field $0
-		}
-		END { if (record != "") print record }
+		{ record = record field bare($0) }
+		END { finish() }
 	' "$@"
 }
 
@@ -691,7 +781,7 @@ print_requirements() {
 
 # Judges every file of one license and reports it. Returns 1 when a file breaks a rule.
 check_files_of() {
-	local license="$1" docstring i first status=0
+	local license="$1" docstring i first count bytes status=0
 	local name="${license_names[license]}"
 	local batch operands
 	lacking=()
@@ -707,8 +797,16 @@ check_files_of() {
 				operands[${#operands[@]}]="./${governed_paths[i]}"
 			fi
 		done
-		for ((first = 0; first < ${#batch[@]}; first += CHUNK)); do
-			judge_chunk "$first" "$license" "$docstring" "${operands[@]:first:CHUNK}"
+		for ((first = 0; first < ${#batch[@]}; first += count)); do
+			bytes=0
+			for ((count = 0; count < CHUNK && first + count < ${#batch[@]}; count++)); do
+				# Each operand also takes a closing NUL and a pointer.
+				bytes=$((bytes + ${#operands[first + count]} + 9))
+				if [[ $count -gt 0 && $bytes -gt $CHUNK_BYTES ]]; then
+					break
+				fi
+			done
+			judge_chunk "$first" "$license" "$docstring" "${operands[@]:first:count}"
 		done
 	done
 
