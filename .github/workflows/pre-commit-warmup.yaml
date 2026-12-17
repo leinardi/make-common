@@ -32,3 +32,7 @@ jobs:
       contents: read
       actions: write
     uses: leinardi/gh-reusable-workflows/.github/workflows/pre-commit-warmup.yaml@2635363c6cdbba761accc2a3d4a756787d1f911d # v1.8.0
+    with:
+      # The exact release ci.yaml sets up: a floating one changes the cache key the day a new Python
+      # reaches the runners, and every job then rebuilds the hook environments.
+      python_version: "3.15.3"

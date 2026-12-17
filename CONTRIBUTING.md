@@ -38,8 +38,9 @@ The release version is derived from these types, since the last release:
 | none | everything else: `build`, `chore`, `ci`, `docs`, `perf`, `refactor`, `style`, `test`, `revert` | `docs(readme): fix a link` |
 
 Pick the type by whether consumers should receive the change, not by what kind of change it is:
-anything that changes what a fetched file (`.mk/*.mk`, `scripts/bootstrap-mk-common.sh`) does is a
-`fix` or a `feat`. A change to comments only (a licence header, a typo) may be `docs` or `chore`
+anything that changes what a fetched file (`.mk/*.mk`, `scripts/bootstrap-mk-common.sh`) or the
+published hook (`.pre-commit-hooks.yaml`, `scripts/check-license-headers.sh`) does is a `fix` or a
+`feat`. A change to comments only (a licence header, a typo) may be `docs` or `chore`
 and reaches consumers with the next release. A breaking change is a new `v2`, never a change inside
 `v1`.
 
