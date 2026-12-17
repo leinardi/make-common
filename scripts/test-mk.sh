@@ -78,6 +78,7 @@ done
 # lockfile, so web.mk's install stamp is always out of date there.
 RECIPES=$(
 	cat <<'EOF'
+help.mk|help|  | awk 'BEGIN {print "\nTargets:"} { i = index($0, ":"); printf "  \033[36m%-24s\033[0m %s\n", substr($0, 1, i - 1), substr($0, i + 1) }'
 ansible-vault.mk|vault-decrypt ENV=dev|ansible-vault decrypt \
 ansible-vault.mk|vault-decrypt ENV=dev ANSIBLE_VAULT=/opt/ansible/bin/ansible-vault|/opt/ansible/bin/ansible-vault decrypt \
 password.mk|password|head -c 4096 /dev/urandom | env LC_ALL=C tr -dc 'A-Za-z0-9_.+=,-' | cut -c 1-99
