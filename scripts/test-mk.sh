@@ -78,6 +78,7 @@ done
 # lockfile, so web.mk's install stamp is always out of date there.
 RECIPES=$(
 	cat <<'EOF'
+help.mk|help|  | awk 'BEGIN {print "\nTargets:"} { i = index($0, ":"); printf "  \033[36m%-24s\033[0m %s\n", substr($0, 1, i - 1), substr($0, i + 1) }'
 ansible-vault.mk|vault-decrypt ENV=dev|ansible-vault decrypt \
 ansible-vault.mk|vault-decrypt ENV=dev ANSIBLE_VAULT=/opt/ansible/bin/ansible-vault|/opt/ansible/bin/ansible-vault decrypt \
 password.mk|password|head -c 4096 /dev/urandom | env LC_ALL=C tr -dc 'A-Za-z0-9_.+=,-' | cut -c 1-99
@@ -600,6 +601,27 @@ if out=$(make --no-print-directory -C "$WORK" help 2>&1) && grep -q 'demo-parity
 	echo "ok   - parity.mk: help lists demo-parity-triage by default"
 else
 	echo "FAIL - parity.mk: help leaves demo-parity-triage out by default"
+	while IFS= read -r line; do printf '       %s\n' "$line"; done <<<"$out"
+	fail=1
+fi
+
+# help.mk prints a description whole, colons included, and one without a colon as it always did.
+cat >"$WORK/Makefile" <<'MAKEFILE'
+include $(ROOT)/.mk/help.mk
+.PHONY: plain one-colon colons
+plain: ## Show the plain description
+one-colon: ## Verify everything: offline
+colons: ## Run it: once, twice: thrice (no advisories; offline: fetch first)
+MAKEFILE
+expected=$(printf '\nTargets:\n'
+	printf '  \033[36m%-24s\033[0m %s\n' colons ' Run it: once, twice: thrice (no advisories; offline: fetch first)'
+	printf '  \033[36m%-24s\033[0m %s\n' help ' Show this help and usage'
+	printf '  \033[36m%-24s\033[0m %s\n' one-colon ' Verify everything: offline'
+	printf '  \033[36m%-24s\033[0m %s\n' plain ' Show the plain description')
+if out=$(LC_ALL=C make --no-print-directory -C "$WORK" help ROOT="$ROOT" 2>&1) && [[ $out == "$expected" ]]; then
+	echo "ok   - help.mk: help prints a description whole, colons included"
+else
+	echo "FAIL - help.mk: help cuts a description or changes its format"
 	while IFS= read -r line; do printf '       %s\n' "$line"; done <<<"$out"
 	fail=1
 fi
