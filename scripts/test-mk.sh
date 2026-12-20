@@ -253,6 +253,19 @@ for expected in "flathub-pr:pr 1.2.3 beta" "flathub-beta:beta 1.2.3" "flathub-pr
 	fi
 done
 
+# FLATHUB_BASE for one run, from the environment, whichever snippet reads release.conf first.
+for snippets in "flathub" "meson flathub"; do
+	# Word splitting is intended: the snippets to include.
+	# shellcheck disable=SC2086
+	{ echo "REPO_ROOT := $WORK" && printf "include $ROOT/.mk/%s.mk\n" $snippets; } >"$WORK/Makefile"
+	if out=$(FLATHUB_BASE=master make -s --no-print-directory -C "$WORK" flathub-merge 2>&1) && [[ $out == "flathub merge master" ]]; then
+		echo "ok   - $snippets: FLATHUB_BASE from the environment wins over release.conf"
+	else
+		echo "FAIL - $snippets: FLATHUB_BASE=master in the environment ran: $out"
+		fail=1
+	fi
+done
+
 # What the scripts refuse in build-aux/release.conf, make refuses too.
 for snippet in app-release flathub flatpak meson; do
 	# shellcheck disable=SC2016 # make expands it.

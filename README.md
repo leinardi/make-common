@@ -168,7 +168,8 @@ LEGACY_FLOOR=0.7.6
 | `LEGACY_FLOOR` | Optional: the last release of an application this one replaces, published without a `v` tag. Its `<release>` entries, up to this version, are kept |
 
 The four snippets include the file, so its keys are make variables too: do not use their names for
-something else in the Makefile. `FLATHUB_BASE` can be changed for one run on make's command line.
+something else in the Makefile. `FLATHUB_BASE` can be changed for one run, on make's command line or
+in its environment.
 
 Blank lines and lines starting with `#` are allowed. Anything else is refused, by the scripts and by
 make, which reads a key only when `release-conf.sh` is fetched to check the file: an unknown or repeated
