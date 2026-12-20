@@ -380,7 +380,7 @@ if [[ "${DRY_RUN}" == true ]]; then
 		die "${ref} is not pushed: a dry run runs the branch as GitHub has it"
 	mapfile -t inputs < <(version_input)
 	echo "Dispatching the dry run of ${TAG:-the version svu derives} on ${ref}."
-	id="$(dispatch release.yaml "${ref}" "${inputs[@]}")"
+	id="$(dispatch release.yaml "${ref}" "${inputs[@]}" dry_run=true)"
 	run="$(await_run_id "${id}")"
 	see_through "${run}" "the dry run"
 	exit 0

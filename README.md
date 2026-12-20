@@ -93,7 +93,8 @@ To pull a newer version:
 
 The bootstrap logic will detect the version change and refresh the local `.mk` files. With a moving
 tag such as `v1`, run `make mk-common-update`: it compares the commit the tag points at with the one
-recorded in `.mk/.mk-common-version` and refreshes when they differ, or when a listed file is missing.
+recorded in `.mk/.mk-common-version` and refreshes when they differ, when a listed file is missing,
+or when a listed script is not among those the version file says were fetched.
 
 To add `MK_COMMON_SCRIPTS` to an older Makefile, pass it as the fifth argument in both bootstrap calls
 (as `Makefile.sample` does), then run `make mk-common-update`. A fetched script overwrites a file of
@@ -169,7 +170,8 @@ LEGACY_FLOOR=0.7.6
 The four snippets include the file, so its keys are make variables too: do not use their names for
 something else in the Makefile. `FLATHUB_BASE` can be changed for one run on make's command line.
 
-Blank lines and lines starting with `#` are allowed. Anything else is refused: an unknown or repeated
+Blank lines and lines starting with `#` are allowed. Anything else is refused, by the scripts and, once
+`release-conf.sh` is fetched, by every `make` run: an unknown or repeated
 key, a missing one, quotes, blanks, or a value that cannot be one.
 
 The local files the stable manifest refers to, directly or through a module file, go into

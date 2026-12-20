@@ -98,7 +98,7 @@ PAYLOAD_ASSET=flathub-payload.tar
 # jq's own $module, not the shell's.
 # shellcheck disable=SC2016
 APP_SOURCE='.modules[] | select(type == "object" and .name == $module) | .sources[]
-	| select(type == "object" and .type == "git")'
+	| select(type == "object" and .type == "git" and .url == $url)'
 
 usage() {
 	die "usage: flathub-release.sh pr VERSION BASE | beta VERSION | merge BASE"
@@ -309,17 +309,22 @@ check_payload() {
 	grep -qxF "${APP_ID}.json" <<<"${files}" || die "${PAYLOAD_ASSET} has no ${APP_ID}.json"
 	tar --extract --to-stdout --file="${tar}" "${APP_ID}.json" |
 		jq -e --arg tag "${tag}" --arg commit "${commit}" \
-			--arg module "${MODULE}" "[${APP_SOURCE}] | length == 1 and .[0].tag == \$tag and .[0].commit == \$commit" >/dev/null ||
+			--arg module "${MODULE}" --arg url "https://github.com/${REPOSITORY}.git" "[${APP_SOURCE}] | length == 1 and .[0].tag == \$tag and .[0].commit == \$commit" >/dev/null ||
 		die "the release's ${APP_ID}.json does not name ${tag} at ${commit}"
 
 	# The files the manifest refers to, read out of the archive one by one (to stdout, never to
 	# disk), resolved against the directory of the file naming them.
-	local -A wanted=(["${APP_ID}.json"]=1)
+	# A file may be named both as it is and as JSON: what the archive must hold and what is read are
+	# kept apart.
+	local -A wanted=(["${APP_ID}.json"]=1) read=(["${APP_ID}.json"]=1)
 	local queue=("${APP_ID}.json") file refs kind path relative
 	while ((${#queue[@]} > 0)); do
 		file="${queue[0]}"
 		queue=("${queue[@]:1}")
 		grep -qxF "${file}" <<<"${files}" || die "${PAYLOAD_ASSET} has no ${file}, which the manifest refers to"
+		# An empty file refers to nothing, and jq calls that a success.
+		tar --extract --to-stdout --file="${tar}" "${file}" | jq -e -s 'length == 1' >/dev/null ||
+			die "${file} in ${PAYLOAD_ASSET} does not hold one JSON document"
 		refs="$(tar --extract --to-stdout --file="${tar}" "${file}" | jq -r -f "${REFS}")" ||
 			die "${file} in ${PAYLOAD_ASSET} is not a JSON manifest or module file"
 		while IFS=$'\t' read -r kind path; do
@@ -328,9 +333,10 @@ check_payload() {
 			[[ "${path}" != /* ]] || die "${file} names '${path}', outside the payload"
 			relative="$(realpath -m --relative-to=/payload "/payload/$(dirname "${file}")/${path}")"
 			[[ "${relative}" != .. && "${relative}" != ../* ]] || die "${file} names '${path}', outside the payload"
-			[[ -z "${wanted[${relative}]:-}" ]] || continue
 			wanted["${relative}"]=1
 			if [[ "${kind}" == json ]]; then
+				[[ -z "${read[${relative}]:-}" ]] || continue
+				read["${relative}"]=1
 				queue+=("${relative}")
 			else
 				grep -qxF "${relative}" <<<"${files}" || die "${PAYLOAD_ASSET} has no ${relative}, which ${file} refers to"

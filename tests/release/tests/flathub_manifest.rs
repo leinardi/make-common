@@ -192,6 +192,28 @@ fn hammer_patch(path: &'static str) -> Scratch {
     })
 }
 
+/// The patches of a source list count even when the list is also a plain file of the build.
+#[test]
+fn a_file_named_twice_is_still_read_as_json() {
+    let scratch = altered(HAMMER, &|module| {
+        if let Some(sources) = module["sources"].as_array_mut() {
+            sources.insert(0, parse(r#"{"type": "file", "path": "extra.json"}"#));
+            sources.push("extra.json".into());
+        }
+    });
+    scratch.write(
+        "build-aux/modules/extra.json",
+        r#"[{"type": "patch", "path": "../patches/extra.patch"}]"#,
+    );
+    scratch.write("build-aux/patches/extra.patch", "a patch\n");
+    let run = run_stable(&scratch);
+    assert!(run.success, "{}", run.text);
+    assert_eq!(
+        scratch.read(&format!("{PAYLOAD}/patches/extra.patch")),
+        "a patch\n"
+    );
+}
+
 #[test]
 fn a_payload_that_would_be_incomplete_or_leak_is_refused() {
     // A patch the module names is missing.
@@ -252,6 +274,29 @@ fn a_payload_that_would_be_incomplete_or_leak_is_refused() {
         "a module file above the manifest",
         "outside the payload",
     );
+
+    // A symlink, which the payload would hold under another name than the manifest's.
+    let linked = altered(STABLE, &|manifest| {
+        manifest["modules"][0] = "modules/alias.json".into();
+    });
+    std::os::unix::fs::symlink("hammer.json", linked.join("build-aux/modules/alias.json"))
+        .unwrap_or_else(|error| panic!("{error}"));
+    refused(
+        &linked,
+        &[STABLE, TAG, COMMIT, PAYLOAD],
+        "a symlink",
+        "is a symlink or behind one",
+    );
+
+    // Empty files, which hold nothing to refuse.
+    for (file, reason) in [
+        (STABLE, "could not migrate"),
+        (HAMMER, "does not hold one JSON document"),
+    ] {
+        let empty = tree(ANVIL);
+        empty.write(file, "");
+        refused(&empty, &[STABLE, TAG, COMMIT, PAYLOAD], file, reason);
+    }
 
     // A local source left in a module file: a directory Flathub's builder does not have.
     let local = altered(HAMMER, &|module| {

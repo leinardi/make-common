@@ -177,6 +177,7 @@ flatpak.mk|flatpak-lint-manifest|set -e; for manifest in build-aux/org.example.L
 flatpak.mk|flatpak-lint-repo FLATPAK_BUILDER_LINT=flatpak-builder-lint|flatpak-builder-lint repo _flatpak/repo
 flatpak.mk|flatpak-build-stable FLATPAK_STABLE_CHECK=scripts/check.sh|scripts/check.sh _flatpak/stable-build
 flatpak.mk|cargo-sources|uv run --script _flatpak/tools/flatpak-cargo-generator-41c20aa10819cdb2a4f3ca171758a96d1955c018.py Cargo.lock -o build-aux/cargo-sources.json
+app-release.mk|release-version|awk '/^\[/ { in_table = ($0 == "[package]") } \
 app-release.mk|release-bump VERSION=1.2.3|scripts/app-release-bump.sh "1.2.3"
 app-release.mk|release FLATHUB_DIR=/f|FLATHUB="" FLATHUB_DIR="/f" scripts/release.sh "" "beta"
 app-release.mk flathub.mk|release VERSION=1.2.3 FLATHUB=none FLATHUB_DIR=/f|FLATHUB="none" FLATHUB_DIR="/f" scripts/release.sh "1.2.3" "beta"
@@ -249,6 +250,25 @@ for expected in "flathub-pr:pr 1.2.3 beta" "flathub-beta:beta 1.2.3" "flathub-pr
 		fail=1
 	fi
 done
+
+# What the scripts refuse in build-aux/release.conf, make refuses too, once their reader is fetched.
+mkdir -p "$WORK/scripts"
+cp "$ROOT/scripts/release-conf.sh" "$WORK/scripts/release-conf.sh"
+for snippet in app-release flathub flatpak meson; do
+	# shellcheck disable=SC2016 # make expands it.
+	printf 'REPO_ROOT := %s\ninclude %s/.mk/%s.mk\nprobe:\n\t@echo $(MODULE)\n' "$WORK" "$ROOT" "$snippet" >"$WORK/Makefile"
+	cp "$ROOT/tests/release/fixtures/lumen/build-aux/release.conf" "$WORK/build-aux/release.conf"
+	out=$(make -s --no-print-directory -C "$WORK" probe 2>&1) || true
+	echo MODULE=other >>"$WORK/build-aux/release.conf"
+	if [[ $out == lumen ]] && ! out=$(make -s --no-print-directory -C "$WORK" probe 2>&1) &&
+		grep -q 'MODULE is set twice' <<<"$out"; then
+		echo "ok   - $snippet.mk: a release.conf the scripts refuse stops make"
+	else
+		echo "FAIL - $snippet.mk: a release.conf the scripts refuse was taken: $out"
+		fail=1
+	fi
+done
+rm -r "$WORK/scripts"
 
 # Without build-aux/release.conf, only what needs a key of it fails, and says which.
 rm "$WORK/build-aux/release.conf"

@@ -102,6 +102,13 @@ cd "${ROOT}"
 [[ -z "$(git status --porcelain --untracked-files=no)" ]] ||
 	die "the tracked files must have no uncommitted changes; the bump starts from a clean tree"
 
+# git can only restore what it tracks, and a copy into a symlink would change another file.
+for file in "${FILES[@]}"; do
+	if [[ ! -f "${file}" || -L "${file}" ]] || ! git ls-files --error-unmatch -- "${file}" >/dev/null 2>&1; then
+		die "${file} must be a regular file that git tracks"
+	fi
+done
+
 # Whether $1 > $2 as versions (both strict X.Y.Z).
 newer() { [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n1)" == "$1" ]]; }
 
@@ -245,10 +252,10 @@ cp "${tmp_dir}/metainfo" "${METAINFO}"
 changed="$(git diff --name-only | sort)"
 [[ "${changed}" == "$(printf '%s\n' "${FILES[@]}" | sort)" ]] ||
 	die "expected ${FILES[*]} to change, got: ${changed//$'\n'/, }"
-lock_added="$(git diff -U0 "${CARGO_LOCK}" | sed -n '/^+[^+]/p')"
-[[ "${lock_added}" == "+version = \"${VERSION}\"" ]] ||
-	die "the resolve changed more than the root package's version in ${CARGO_LOCK}: ${lock_added//$'\n'/ }"
-# That one line is the root package's: the second, --locked, resolve proved the lock matches the
+lock_change="$(git diff --no-ext-diff -U0 -- "${CARGO_LOCK}" | sed -nE '/^(---|\+\+\+) /d; /^[-+]/p')"
+[[ "${lock_change}" == "-version = \"${current}\""$'\n'"+version = \"${VERSION}\"" ]] ||
+	die "the resolve changed more than the root package's version in ${CARGO_LOCK}: ${lock_change//$'\n'/ }"
+# That one entry is the root package's: the second, --locked, resolve proved the lock matches the
 # manifests, and only the root manifest changed.
 
 if [[ "${#DROPPED[@]}" -gt 0 ]]; then

@@ -58,6 +58,7 @@ done
 NEED_REFRESH=0
 STORED_EXPECTED=""
 STORED_SHA=""
+STORED_SCRIPTS=""
 REMOTE_SHA=""
 
 # Resolves VERSION on the remote to a commit SHA: the tag, peeled when it is
@@ -73,9 +74,11 @@ resolve_sha() {
         END { print (peeled != "" ? peeled : (tagged != "" ? tagged : branch)) }'
 }
 
-# Whether a requested snippet or script is not here. Asked in both modes: an
-# older copy of this script ignores the list of scripts, so after it has updated
-# itself the recorded SHA is current and the scripts are still missing.
+# Whether a requested snippet or script is not here, or a script is here that no
+# refresh fetched: the version file does not list it, so it is the repository's
+# own file of that name. Asked in both modes: an older copy of this script
+# ignores the list of scripts, so after it has updated itself the recorded SHA
+# is current and the scripts are still to be fetched.
 file_missing() {
   local f
   for f in ${FILES}; do
@@ -83,13 +86,19 @@ file_missing() {
   done
   for f in ${SCRIPTS}; do
     [[ -f "${REPO_ROOT}/scripts/${f}" ]] || return 0
+    [[ " ${STORED_SCRIPTS#scripts: } " == *" ${f} "* ]] || return 0
   done
   return 1
 }
 
-# Read existing version file, if any: format "<repo>@<version> [sha]"
+# Read existing version file, if any: "<repo>@<version> [sha]", and with scripts
+# a second line, "scripts: <name>...", which an older copy of this script does
+# not read.
 if [[ -f "${MK_VERSION_FILE}" ]]; then
-  IFS=' ' read -r STORED_EXPECTED STORED_SHA < "${MK_VERSION_FILE}" || true
+  {
+    IFS=' ' read -r STORED_EXPECTED STORED_SHA || true
+    IFS= read -r STORED_SCRIPTS || true
+  } < "${MK_VERSION_FILE}"
 fi
 
 if [[ "${MK_UPDATE_MODE}" = "1" ]]; then
@@ -199,11 +208,16 @@ if [[ "${NEED_REFRESH}" -eq 1 ]]; then
 
   # The version file goes last: if the install is interrupted, it still names
   # the previous commit and the next update refreshes again.
-  # Format: "<repo>@<version> <sha>" (sha empty only if resolution failed)
+  # Format: "<repo>@<version> <sha>" (sha empty only if resolution failed), then
+  # the scripts this run fetched
   if [[ -n "${REMOTE_SHA}" ]]; then
     printf '%s %s\n' "${EXPECTED}" "${REMOTE_SHA}" > "${STAGE}/version"
   else
     printf '%s\n' "${EXPECTED}" > "${STAGE}/version"
+  fi
+  if [[ -n "${SCRIPTS// /}" ]]; then
+    # shellcheck disable=SC2086 # one name a word.
+    printf 'scripts: %s\n' "$(printf '%s\n' ${SCRIPTS} | LC_ALL=C sort -u | paste -sd ' ' -)" >> "${STAGE}/version"
   fi
   mv -f "${STAGE}/version" "${MK_VERSION_FILE}"
 

@@ -80,7 +80,7 @@ if [[ -e "${PAYLOAD}" ]]; then
 	[[ -d "${PAYLOAD}" && -z "$(ls -A "${PAYLOAD}")" ]] || die "${PAYLOAD} exists and is not an empty directory"
 fi
 
-ROOT="$(cd "$(dirname "${MANIFEST}")" && pwd)"
+ROOT="$(cd "$(dirname "${MANIFEST}")" && pwd -P)"
 PAYLOAD="$(realpath -m "${PAYLOAD}")"
 NAME="$(basename "${MANIFEST}")"
 SOURCE="$(jq -n --arg url "${REPOSITORY_URL}" --arg tag "${TAG}" --arg commit "${COMMIT}" \
@@ -91,7 +91,8 @@ mkdir -p "$(dirname "${PAYLOAD}")"
 STAGE="$(mktemp -d "${PAYLOAD}.stage.XXXXXX")"
 trap 'rm -rf "${STAGE}"' EXIT
 
-jq --indent 4 --arg module "${MODULE}" --argjson source "${SOURCE}" '
+# -e: an empty file gives no result, which jq alone calls a success.
+jq -e --indent 4 --arg module "${MODULE}" --argjson source "${SOURCE}" '
 	def is_dir: type == "object" and .type == "dir";
 	if (.modules | type) != "array" then error("the manifest has no modules list") else . end
 	| ([.modules[] | select(type == "object" and .name == $module)] | length) as $apps
@@ -106,7 +107,8 @@ jq --indent 4 --arg module "${MODULE}" --argjson source "${SOURCE}" '
 
 # The files of the payload, relative to the manifest's directory: a queue of JSON files whose
 # references are read in turn. A path is resolved against the directory of the file naming it.
-declare -A SEEN=(["${NAME}"]=1)
+# A file may be named both as it is and as JSON, so what is copied and what is read are kept apart.
+declare -A SEEN=(["${NAME}"]=1) READ=(["${NAME}"]=1)
 QUEUE=("${NAME}")
 while ((${#QUEUE[@]} > 0)); do
 	file="${QUEUE[0]}"
@@ -117,23 +119,32 @@ while ((${#QUEUE[@]} > 0)); do
 	else
 		read_from="${ROOT}/${file}"
 	fi
+	# An empty file refers to nothing, and jq calls that a success.
+	jq -e -s 'length == 1' "${read_from}" >/dev/null || die "${file} does not hold one JSON document"
 	refs="$(jq -r -f "${REFS}" "${read_from}")" || die "${file} is not a JSON manifest or module file"
 	while IFS=$'\t' read -r kind path; do
 		[[ -n "${kind}" ]] || continue
 		[[ "${kind}" != local ]] || die "${file} names the local source '${path}', which a payload cannot hold"
 		[[ "${path}" != /* ]] || die "${file} names '${path}', outside the payload"
 		dir="$(dirname "${file}")"
-		relative="$(realpath -m --relative-to="${ROOT}" "${ROOT}/${dir}/${path}")"
+		# -s: the name the manifest uses, which the payload must have, not the one a symlink leads to.
+		relative="$(realpath -m -s --relative-to="${ROOT}" "${ROOT}/${dir}/${path}")"
 		[[ "${relative}" != .. && "${relative}" != ../* ]] ||
 			die "${file} names '${path}', outside the payload"
 		payload_file_allowed "${relative}" ||
 			die "${file} names '${path}', which a payload cannot hold: its files are ${APP_ID}.json, cargo-sources.json and what is under modules/ and patches/, with no hidden or oddly named one"
 		[[ -f "${ROOT}/${relative}" ]] || die "${file} names '${path}', which does not exist"
-		[[ -z "${SEEN[${relative}]:-}" ]] || continue
-		SEEN["${relative}"]=1
-		mkdir -p "${STAGE}/$(dirname "${relative}")"
-		cp "${ROOT}/${relative}" "${STAGE}/${relative}"
-		[[ "${kind}" != json ]] || QUEUE+=("${relative}")
+		[[ "$(realpath "${ROOT}/${relative}")" == "${ROOT}/${relative}" ]] ||
+			die "${file} names '${path}', which is a symlink or behind one"
+		if [[ -z "${SEEN[${relative}]:-}" ]]; then
+			SEEN["${relative}"]=1
+			mkdir -p "${STAGE}/$(dirname "${relative}")"
+			cp "${ROOT}/${relative}" "${STAGE}/${relative}"
+		fi
+		if [[ "${kind}" == json && -z "${READ[${relative}]:-}" ]]; then
+			READ["${relative}"]=1
+			QUEUE+=("${relative}")
+		fi
 	done <<<"${refs}"
 done
 

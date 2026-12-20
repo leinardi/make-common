@@ -200,6 +200,24 @@ printf '%s\trefs/tags/v1\n' "$SHA1" >"$WORK/ls-remote"
 scripted "release.sh refs.jq" 1
 check "an older bootstrap updates itself and then fetches the scripts" '[ "$STATUS" -eq 0 ] && grep -q "$SHA1" "$C/scripts/release.sh" && cmp -s "$SCRIPT" "$C/scripts/bootstrap-mk-common.sh"'
 
+# The same consumer, with files of its own under the names it now lists: they are replaced, once.
+cp "$ROOT/scripts/testdata/bootstrap-v1.21.0.sh" "$C/scripts/bootstrap-mk-common.sh"
+echo "the application's own" | tee "$C/scripts/release.sh" >"$C/scripts/refs.jq"
+printf '%s %s\n' "$REPO@v1" "$SHA1" >"$C/.mk/.mk-common-version"
+printf '%s\trefs/tags/v1\n' "$SHA2" >"$WORK/ls-remote"
+scripted "release.sh refs.jq" 1
+check "scripts the repository already had are replaced by the fetched ones" '[ "$STATUS" -eq 0 ] && grep -q "$SHA2" "$C/scripts/release.sh" && grep -q "$SHA2" "$C/scripts/refs.jq"'
+check "the version file lists them" '[ "$(cat "$C/.mk/.mk-common-version")" = "$REPO@v1 $SHA2
+scripts: refs.jq release.sh" ]'
+scripted "release.sh refs.jq" 1
+check "and a second update downloads nothing" '[ "$STATUS" -eq 0 ] && [ ! -s "$WORK/curl.log" ]'
+echo "the application's own" >"$C/scripts/refs.jq"
+sed -i '/^scripts: /d' "$C/.mk/.mk-common-version"
+scripted "release.sh refs.jq"
+check "so does a script no refresh fetched, in normal mode" '[ "$STATUS" -eq 0 ] && grep -q "$SHA2" "$C/scripts/refs.jq"'
+printf '%s\trefs/tags/v1\n' "$SHA1" >"$WORK/ls-remote"
+scripted "release.sh refs.jq" 1
+
 # The fetched files are committed, so a fresh clone needs no network, even when the tag has moved.
 sed -e 's/^MK_COMMON_FILES := .*/MK_COMMON_FILES := help.mk go.mk/' \
 	-e 's/^MK_COMMON_SCRIPTS :=.*/MK_COMMON_SCRIPTS := release.sh refs.jq/' "$ROOT/Makefile.sample" >"$C/Makefile"

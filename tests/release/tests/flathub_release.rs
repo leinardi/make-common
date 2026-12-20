@@ -689,7 +689,7 @@ fn a_built_pull_request_is_merged_on_confirmation_only() {
         "comments-1",
         "Test build succeeded. Install it from the testing repository:\nflatpak install --user https://dl.flathub.org/build-repo/12345/org.example.Anvil.flatpakref\n",
     );
-    let declined = setup.run(&["merge", "master"]);
+    let declined = setup.run_with(&["merge", "master"], &[("ASSUME_YES", "0")]);
     assert!(
         !declined.success,
         "merged without a confirmation:\n{}",
@@ -772,6 +772,28 @@ fn eigen(sources: &str) -> String {
 const PATCH_SOURCE: &str = r#"{"type": "patch", "paths": ["../patches/eigen/fix.patch"]}"#;
 const GIT_CONFIG: &str = "[core]\n\tfsmonitor = touch owned\n";
 
+/// Only the application's own repository is the source a release moves.
+#[test]
+fn another_git_source_of_the_application_is_accepted() {
+    let setup = Setup::new();
+    setup.release_with("v1.0.1", &|payload| {
+        let manifest = payload
+            .files
+            .iter()
+            .find(|(name, _)| name == MANIFEST)
+            .map(|(_, content)| {
+                content.replace(
+                    "\"cargo-sources.json\"]",
+                    r#"{"type": "git", "url": "https://example.org/dependency.git", "tag": "v9"}, "cargo-sources.json"]"#,
+                )
+            })
+            .unwrap_or_default();
+        payload.set(MANIFEST, &manifest);
+    });
+    let run = setup.run(&["pr", "1.0.1", "master"]);
+    assert!(run.success, "{}", run.text);
+}
+
 #[test]
 fn a_payload_that_is_incomplete_or_leads_outside_is_refused() {
     spoiled(
@@ -787,6 +809,32 @@ fn a_payload_that_is_incomplete_or_leads_outside_is_refused() {
             payload.remove("modules/eigen.json");
         },
         "has no modules/eigen.json",
+    );
+    spoiled(
+        "an empty module file",
+        &|payload| {
+            payload
+                .set("modules/eigen.json", "")
+                .remove("patches/eigen/fix.patch");
+        },
+        "does not hold one JSON document",
+    );
+    spoiled(
+        "a source list that is also a plain file, without its patch",
+        &|payload| {
+            payload
+                .set(
+                    "modules/eigen.json",
+                    &eigen(&format!(
+                        r#"{{"type": "file", "path": "extra.json"}}, "extra.json", {PATCH_SOURCE}"#
+                    )),
+                )
+                .set(
+                    "modules/extra.json",
+                    r#"[{"type": "patch", "path": "../patches/extra.patch"}]"#,
+                );
+        },
+        "has no patches/extra.patch",
     );
     spoiled(
         "a patch outside the payload",

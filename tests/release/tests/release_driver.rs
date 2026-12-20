@@ -109,6 +109,7 @@ if [[ "$1" == api ]]; then
 			case "$2" in
 			ref=*) ref="${2#ref=}" ;;
 			"inputs[version]="*) version="${2#*=}" ;;
+			"inputs[dry_run]=true") dry=" dry" ;;
 			esac
 			shift
 			;;
@@ -119,7 +120,7 @@ if [[ "$1" == api ]]; then
 	case "$endpoint" in
 	*/compare/*) knob behind 0 ;;
 	*/actions/workflows/release.yaml/dispatches)
-		echo "workflow run release.yaml $ref $version" >>"$state/log"
+		echo "workflow run release.yaml $ref $version${dry:-}" >>"$state/log"
 		if [[ -f "$state/dispatch-late" ]]; then
 			rm "$state/dispatch-late"
 			add_run release.yaml "" main workflow_dispatch success >/dev/null
@@ -374,6 +375,28 @@ fn a_release_runs_from_the_dispatch_to_the_flathub_pull_request() {
         5,
         "a second run did more than the Flathub step"
     );
+}
+
+/// The workflow's own default may be a real run, so the dry run says what it is.
+#[test]
+fn a_dry_run_is_dispatched_as_one() {
+    let setup = Setup::new();
+    setup.checkout.commit("chore(repo): initial commit");
+    setup.checkout.git(&["branch", "--move", "main"]);
+    setup.checkout.git(&["remote", "add", "origin", "."]);
+    for (version, dispatched) in [("1.1.0", "1.1.0"), ("", "-")] {
+        fs::remove_file(setup.path("state/log")).ok();
+        setup.succeeds(&[version, "--dry-run"]);
+        let log: Vec<String> = setup
+            .log()
+            .into_iter()
+            .filter(|line| !line.starts_with("git "))
+            .collect();
+        assert_eq!(
+            log,
+            [format!("workflow run release.yaml main {dispatched} dry")]
+        );
+    }
 }
 
 #[test]

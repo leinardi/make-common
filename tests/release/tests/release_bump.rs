@@ -528,6 +528,52 @@ fn an_unrelated_change_is_refused_before_and_after_the_write() {
     );
 }
 
+/// A file git cannot restore, or a copy into a symlink, could not be undone.
+#[test]
+fn a_file_that_could_not_be_restored_is_refused_before_the_write() {
+    let scratch = workspace(true);
+    scratch.git(&["rm", "--cached", "--quiet", "meson.build"]);
+    scratch.git(&["commit", "--quiet", "-m", "build(meson): leave it out"]);
+    refused(
+        &scratch,
+        "0.99.0",
+        &[],
+        "must be a regular file that git tracks",
+    );
+
+    let scratch = workspace(true);
+    let text = scratch.read("meson.build");
+    scratch.write("other.build", &text);
+    std::fs::remove_file(scratch.join("meson.build")).unwrap_or_else(|error| panic!("{error}"));
+    std::os::unix::fs::symlink("other.build", scratch.join("meson.build"))
+        .unwrap_or_else(|error| panic!("{error}"));
+    scratch.commit("build(meson): link meson.build");
+    refused(
+        &scratch,
+        "0.99.0",
+        &[],
+        "must be a regular file that git tracks",
+    );
+    assert_eq!(scratch.read("other.build"), text);
+}
+
+#[test]
+fn a_lock_that_loses_a_package_is_refused() {
+    let scratch = workspace(true);
+    let lock = scratch.read("Cargo.lock");
+    scratch.write(
+        "Cargo.lock",
+        &format!("{lock}\n[[package]]\nname = \"unused\"\nversion = \"0.1.0\"\n"),
+    );
+    scratch.commit("chore(deps): a package nothing uses");
+    refused(
+        &scratch,
+        "0.99.0",
+        &[],
+        "changed more than the root package's version",
+    );
+}
+
 #[test]
 fn a_lock_that_moves_more_than_lumen_is_refused() {
     // Cargo.lock says engine is 0.0.1, its manifest 0.0.0: the resolve rewrites both entries.
