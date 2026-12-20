@@ -170,8 +170,8 @@ LEGACY_FLOOR=0.7.6
 The four snippets include the file, so its keys are make variables too: do not use their names for
 something else in the Makefile. `FLATHUB_BASE` can be changed for one run on make's command line.
 
-Blank lines and lines starting with `#` are allowed. Anything else is refused, by the scripts and, once
-`release-conf.sh` is fetched, by every `make` run: an unknown or repeated
+Blank lines and lines starting with `#` are allowed. Anything else is refused, by the scripts and by
+make, which reads a key only when `release-conf.sh` is fetched to check the file: an unknown or repeated
 key, a missing one, quotes, blanks, or a value that cannot be one.
 
 The local files the stable manifest refers to, directly or through a module file, go into

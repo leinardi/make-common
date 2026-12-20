@@ -777,18 +777,14 @@ const GIT_CONFIG: &str = "[core]\n\tfsmonitor = touch owned\n";
 fn another_git_source_of_the_application_is_accepted() {
     let setup = Setup::new();
     setup.release_with("v1.0.1", &|payload| {
-        let manifest = payload
-            .files
-            .iter()
-            .find(|(name, _)| name == MANIFEST)
-            .map(|(_, content)| {
-                content.replace(
+        for (name, content) in &mut payload.files {
+            if name == MANIFEST {
+                *content = content.replace(
                     "\"cargo-sources.json\"]",
                     r#"{"type": "git", "url": "https://example.org/dependency.git", "tag": "v9"}, "cargo-sources.json"]"#,
-                )
-            })
-            .unwrap_or_default();
-        payload.set(MANIFEST, &manifest);
+                );
+            }
+        }
     });
     let run = setup.run(&["pr", "1.0.1", "master"]);
     assert!(run.success, "{}", run.text);

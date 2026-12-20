@@ -190,6 +190,8 @@ EOF
 )
 mkdir -p "$WORK/web" "$WORK/build-aux"
 cp "$ROOT/tests/release/fixtures/lumen/build-aux/release.conf" "$WORK/build-aux/release.conf"
+mkdir "$WORK/scripts"
+cp "$ROOT/scripts/release-conf.sh" "$WORK/scripts/release-conf.sh"
 printf '[package]\nname = "lumen"\nversion = "1.2.3"\n' >"$WORK/Cargo.toml"
 touch "$WORK/Cargo.lock"
 touch "$WORK/web/package.json" "$WORK/web/package-lock.json"
@@ -251,9 +253,7 @@ for expected in "flathub-pr:pr 1.2.3 beta" "flathub-beta:beta 1.2.3" "flathub-pr
 	fi
 done
 
-# What the scripts refuse in build-aux/release.conf, make refuses too, once their reader is fetched.
-mkdir -p "$WORK/scripts"
-cp "$ROOT/scripts/release-conf.sh" "$WORK/scripts/release-conf.sh"
+# What the scripts refuse in build-aux/release.conf, make refuses too.
 for snippet in app-release flathub flatpak meson; do
 	# shellcheck disable=SC2016 # make expands it.
 	printf 'REPO_ROOT := %s\ninclude %s/.mk/%s.mk\nprobe:\n\t@echo $(MODULE)\n' "$WORK" "$ROOT" "$snippet" >"$WORK/Makefile"
@@ -268,7 +268,17 @@ for snippet in app-release flathub flatpak meson; do
 		fail=1
 	fi
 done
-rm -r "$WORK/scripts"
+# Without their reader, no key is taken unchecked.
+rm "$WORK/scripts/release-conf.sh"
+printf 'REPO_ROOT := %s\ninclude %s/.mk/meson.mk\n' "$WORK" "$ROOT" >"$WORK/Makefile"
+if make --no-print-directory -n -C "$WORK" meson-compile >/dev/null 2>&1 &&
+	! out=$(make --no-print-directory -n -C "$WORK" meson-run 2>&1) &&
+	grep -q 'add release-conf.sh to MK_COMMON_SCRIPTS' <<<"$out"; then
+	echo "ok   - meson.mk: a release.conf nothing can check is not read"
+else
+	echo "FAIL - meson.mk: a release.conf nothing can check was read: $out"
+	fail=1
+fi
 
 # Without build-aux/release.conf, only what needs a key of it fails, and says which.
 rm "$WORK/build-aux/release.conf"

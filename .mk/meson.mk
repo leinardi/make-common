@@ -34,8 +34,11 @@ MK_COMMON_MESON_INCLUDED := 1
 # README, "The release configuration"). Without the file only the targets that need a key fail.
 -include $(REPO_ROOT)/build-aux/release.conf
 # make would take what the scripts refuse (a key set twice, or one that does not exist), so the scripts'
-# own reader checks the file first, once it has been fetched.
-ifneq ($(and $(wildcard $(REPO_ROOT)/build-aux/release.conf),$(wildcard $(REPO_ROOT)/scripts/release-conf.sh)),)
+# own reader checks the file first. Without that script no key is read.
+ifneq ($(wildcard $(REPO_ROOT)/build-aux/release.conf),)
+ifeq ($(wildcard $(REPO_ROOT)/scripts/release-conf.sh),)
+MK_RELEASE_CONF_UNCHECKED := 1
+else
 ifeq ($(origin MK_RELEASE_CONF_PROBLEM),undefined)
 MK_RELEASE_CONF_PROBLEM := $(shell bash "$(REPO_ROOT)/scripts/release-conf.sh" 2>&1 >/dev/null)
 endif
@@ -43,7 +46,8 @@ ifneq ($(MK_RELEASE_CONF_PROBLEM),)
 $(error $(MK_RELEASE_CONF_PROBLEM))
 endif
 endif
-release_conf = $(or $($(1)),$(error build-aux/release.conf does not set $(1)))
+endif
+release_conf = $(if $(MK_RELEASE_CONF_UNCHECKED),$(error add release-conf.sh to MK_COMMON_SCRIPTS: it checks build-aux/release.conf))$(or $($(1)),$(error build-aux/release.conf does not set $(1)))
 
 MESON ?= meson
 MESON_BUILD_DIR ?= _build
