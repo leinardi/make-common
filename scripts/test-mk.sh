@@ -281,8 +281,19 @@ for snippet in app-release flathub flatpak meson; do
 		fail=1
 	fi
 done
-# Without their reader, no key is taken unchecked.
+# Without their reader, no key is taken unchecked: not a key it needs, nor one no reader would accept.
 rm "$WORK/scripts/release-conf.sh"
+echo MK_PLANTED=taken >>"$WORK/build-aux/release.conf"
+for snippet in app-release flathub flatpak meson; do
+	# shellcheck disable=SC2016 # make expands it.
+	printf 'REPO_ROOT := %s\ninclude %s/.mk/%s.mk\nprobe:\n\t@echo "[$(MODULE)$(MK_PLANTED)]"\n' "$WORK" "$ROOT" "$snippet" >"$WORK/Makefile"
+	if out=$(make -s --no-print-directory -C "$WORK" probe 2>&1) && [[ $out == '[]' ]]; then
+		echo "ok   - $snippet.mk: nothing of an unchecked release.conf is taken"
+	else
+		echo "FAIL - $snippet.mk: an unchecked release.conf was taken: $out"
+		fail=1
+	fi
+done
 printf 'REPO_ROOT := %s\ninclude %s/.mk/meson.mk\n' "$WORK" "$ROOT" >"$WORK/Makefile"
 if make --no-print-directory -n -C "$WORK" meson-compile >/dev/null 2>&1 &&
 	! out=$(make --no-print-directory -n -C "$WORK" meson-run 2>&1) &&

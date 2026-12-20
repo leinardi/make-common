@@ -313,6 +313,52 @@ fn a_payload_that_would_be_incomplete_or_leak_is_refused() {
 }
 
 #[test]
+fn a_git_source_of_the_application_itself_is_refused() {
+    let app = app_index(&parse(&ANVIL.read(STABLE)), ANVIL.module);
+    // Its own repository beside the dir source, with and without the suffix, would be cloned twice.
+    let released = {
+        let scratch = tree(ANVIL);
+        assert!(run_stable(&scratch).success, "the fixture is accepted");
+        let payload = parse(&scratch.read(&format!("{PAYLOAD}/{}.json", ANVIL.id)));
+        payload["modules"][app]["sources"]
+            .as_array()
+            .and_then(|sources| {
+                sources
+                    .iter()
+                    .find(|source| source["type"].as_str() == Some("git") && source["tag"] == TAG)
+            })
+            .cloned()
+            .unwrap_or_else(|| panic!("the released git source"))
+    };
+    let with_source = |url: &str| {
+        altered(STABLE, &|manifest| {
+            let mut source = released.clone();
+            source["url"] = url.into();
+            if let Some(sources) = manifest["modules"][app]["sources"].as_array_mut() {
+                sources.push(source);
+            }
+        })
+    };
+    let own_url = released["url"].as_str().unwrap_or_default();
+    let second_git = with_source(own_url);
+    let second_git_bare = with_source(own_url.trim_end_matches(".git"));
+    for (case, scratch, reason) in [
+        (
+            "a git source of its own",
+            &second_git,
+            "already has a git source",
+        ),
+        (
+            "a git source of its own without .git",
+            &second_git_bare,
+            "already has a git source",
+        ),
+    ] {
+        refused(scratch, &[STABLE, TAG, COMMIT, PAYLOAD], case, reason);
+    }
+}
+
+#[test]
 fn ambiguous_manifests_and_malformed_inputs_are_refused() {
     let app = app_index(&parse(&ANVIL.read(STABLE)), ANVIL.module);
     let dir_of = |manifest: &Value| {
