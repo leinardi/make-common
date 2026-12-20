@@ -58,7 +58,7 @@ const RETIRED: &str = "modules/retired.json";
 /// A gh that knows `pr list`, `create`, `edit`, `checks`, `view`, `close` and `merge`: each
 /// call is a line of `GH_STATE/log` (`action|url|head|base|title`), an open pull request is
 /// `GH_STATE/open/N` (holding `head base`, and `fork` for one from a fork), its body `GH_STATE/body-N`, its checks
-/// `GH_STATE/checks-N` (`bucket name` lines), its comments `GH_STATE/comments-N` and its head commit
+/// `GH_STATE/checks-N` (`bucket name` lines), its comments `GH_STATE/comments-N` (gh's JSON) and its head commit
 /// `GH_STATE/head-N` (default the tip of its branch in `GH_REMOTE`). Reading the checks turns a
 /// `GH_STATE/moves-N` into the head commit, as a push meanwhile does. `pr merge` logs the commit it is pinned to
 /// (`--match-head-commit`) as `head`.
@@ -123,7 +123,7 @@ case "$action" in
 		read -r open_head _ <"$state/open/$number"
 		cat "$state/head-$number" 2>/dev/null || git --git-dir "${GH_REMOTE:?}" rev-parse "$open_head"
 	else
-		cat "$state/comments-$number" 2>/dev/null || true
+		[[ ! -f "$state/comments-$number" ]] || jq -r "$filter" "$state/comments-$number"
 	fi
 	;;
 "pr merge") mv "$state/open/$number" "$state/merged/" ;;
@@ -687,7 +687,11 @@ fn a_built_pull_request_is_merged_on_confirmation_only() {
     setup.state("checks-1", "pass flathub/permissions\npass flathub/build\n");
     setup.state(
         "comments-1",
-        "Test build succeeded. Install it from the testing repository:\nflatpak install --user https://dl.flathub.org/build-repo/12345/org.example.Anvil.flatpakref\n",
+        r#"{"comments": [
+            {"author": {"login": "flathubbot"}, "body": "To test this build, install it from the testing repository:\n```\nflatpak install --user https://dl.flathub.org/build-repo/12345/org.example.Anvil.flatpakref\n```"},
+            {"author": {"login": "flathubbot"}, "body": "https://dl.flathub.org/build-repo/12346/org.example.Other.flatpakref"},
+            {"author": {"login": "someone"}, "body": "https://dl.flathub.org/build-repo/666/org.example.Anvil.flatpakref"}
+        ]}"#,
     );
     let declined = setup.run_with(&["merge", "master"], &[("ASSUME_YES", "0")]);
     assert!(
@@ -702,6 +706,9 @@ fn a_built_pull_request_is_merged_on_confirmation_only() {
         "no test build install command:\n{}",
         declined.text
     );
+    for other in ["/666/", "org.example.Other"] {
+        assert!(!declined.text.contains(other), "{}", declined.text);
+    }
     assert_eq!(setup.open_pull_requests(), 1, "declined, but merged");
 
     // The branch moved while the build was looked at: nobody saw that commit built.

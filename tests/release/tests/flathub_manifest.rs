@@ -30,6 +30,7 @@
 //! a refusal leaves no payload behind.
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 
 use release_scripts_tests::app::{ANVIL, App, LUMEN, files_under};
 use release_scripts_tests::scratch::{Run, Scratch};
@@ -103,8 +104,22 @@ fn the_stable_manifest_becomes_a_self_contained_payload() {
     ] {
         let scratch = tree(app);
         let stable = app.manifest();
+        // An empty directory may be there already.
+        if app.module == ANVIL.module {
+            fs::create_dir(scratch.join(PAYLOAD)).unwrap();
+        }
         let result = run(&scratch, &[&stable, TAG, COMMIT, PAYLOAD]);
         assert!(result.success, "refused, want a payload:\n{}", result.text);
+        let mode = fs::metadata(scratch.join(PAYLOAD)).unwrap().permissions();
+        assert_eq!(
+            mode.mode() & 0o777,
+            fs::metadata(scratch.join("build-aux"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            "the payload keeps the staging directory's private mode"
+        );
 
         let manifest = format!("{}.json", app.id);
         let mut want: Vec<&str> = vec!["cargo-sources.json", &manifest];
