@@ -1,0 +1,34 @@
+{
+    "id": "org.example.Lumen",
+    "runtime": "org.gnome.Platform",
+    "runtime-version": "51",
+    "sdk": "org.gnome.Sdk",
+    "command": "lumen",
+    "finish-args": [
+        "--socket=wayland",
+        "--device=dri"
+    ],
+    "modules": [
+        {
+            "name": "lumen",
+            "buildsystem": "meson",
+            "sources": [
+                {
+                    "type": "dir",
+                    "path": "..",
+                    "skip": [
+                        "target",
+                        "_build"
+                    ]
+                },
+                "cargo-sources.json",
+                {
+                    "type": "inline",
+                    "dest": ".cargo",
+                    "dest-filename": "config.toml",
+                    "contents": "[source.crates-io]\nreplace-with = \"vendored-sources\"\n"
+                }
+            ]
+        }
+    ]
+}

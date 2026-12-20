@@ -2,8 +2,9 @@
 
 ## What this is
 
-Shared Makefile snippets (`.mk/*.mk`) that other `leinardi/*` repositories fetch into their own
-`.mk/` with `scripts/bootstrap-mk-common.sh`, pinned to a tag (usually the moving `v1`). Consumers
+Shared Makefile snippets (`.mk/*.mk`), and the scripts some of them run, that other `leinardi/*`
+repositories fetch into their own `.mk/` and `scripts/` with `scripts/bootstrap-mk-common.sh`, pinned
+to a tag (usually the moving `v1`). Consumers
 run `make mk-common-update` to pick up a new release, so a change here reaches every repository that
 pins `v1` the next time it refreshes; there it shows up only as a diff of the fetched files, which
 is easy to wave through.
@@ -19,6 +20,7 @@ make check-stage         # pre-commit on the staged files only
 make test                # snippet smoke test and pinned recipe dry-runs; the bootstrap and the licence header check, offline
 make test-rust-pin-bump  # rust.mk's rust-pin-bump for real against local git fixtures (cargo, git, python3; offline)
 make test-rust-run       # rust.mk's rust-run for real on a scratch crate, stamped and unstamped (cargo; offline)
+make test-release        # the release scripts on two fictional applications (cargo, git, jq, curl, tar)
 make pre-commit-install  # installs the pre-commit and commit-msg hooks
 scripts/check-license-headers.sh  # the licence header check alone (also a pre-commit hook)
 ```
@@ -32,15 +34,17 @@ itself like a consumer.
 | --- | --- |
 | `.mk/*.mk` | the shared snippets; every file a consumer lists in `MK_COMMON_FILES` is fetched from here |
 | `scripts/bootstrap-mk-common.sh` | the bootstrap consumers copy once; it updates itself from the pinned tag |
+| `scripts/release-conf.sh`, `release-policy.sh`, `release.sh`, `app-release-bump.sh`, `flathub-*` | the release of a Meson-built Rust application, fetched by a consumer that lists them in `MK_COMMON_SCRIPTS` and configured by its `build-aux/release.conf` (README, "The release configuration") |
+| `tests/release/` | `make test-release` and the `release-scripts` CI job: a Rust crate of its own that runs those scripts on the two applications of `fixtures/`, with a fake `gh` and local git repositories |
 | `Makefile.sample` | the canonical consumer `Makefile` (`MK_COMMON_FILES` / `MK_LOCAL_FILES` split) |
-| `scripts/test-mk.sh`, `scripts/test-bootstrap.sh` | the tests behind `make test`: snippet smoke test and the `RECIPES` dry-runs, bootstrap with a fake `git`/`curl` |
+| `scripts/test-mk.sh`, `scripts/test-bootstrap.sh` | the tests behind `make test`: snippet smoke test and the `RECIPES` dry-runs, bootstrap with a fake `git`/`curl` (`scripts/testdata/bootstrap-v1.21.0.sh` is the last one that fetched no scripts, kept as it was) |
 | `scripts/test-rust-pin-bump.sh` | `make test-rust-pin-bump` and the `rust-pin-bump` CI job: `rust.mk`'s `rust-pin-bump` run for real (real cargo, local `file://` git repositories, a cargo wrapper for the moves a pin-only step never makes) |
 | `scripts/test-rust-run.sh` | `make test-rust-run` and a step of the `rust-pin-bump` CI job: `rust.mk`'s `rust-run` run for real (real cargo, a scratch crate printing its stamp compiled in and at run time), default, `RUST_RUN_UNSTAMPED=1` and beside a runner the workspace configures |
 | `scripts/test-mk-defaults.sh`, `scripts/testdata/mk-defaults.golden` | the whole `make -n` output of `rust.mk`, `rust-release.mk`, `image.mk` and `web.mk` with no opt-in set, compared byte for byte; `--update` rewrites it, only for an intended change of a default (a `v2`) |
 | `.pre-commit-hooks.yaml`, `scripts/check-license-headers.sh` | the `check-license-headers` hook consumers take from here, and this repository's own header check |
 | `.license-headers.conf` | what that hook asks of this repository's files; the README documents the format |
 | `scripts/test-license-headers.sh` | the offline test of the hook, run from a copy in another repository as pre-commit does, with a negative control for every rule |
-| `.github/workflows/ci.yaml` | `pre-commit-all`, `mk-smoke` and `rust-pin-bump` gate, the reviewdog jobs annotate pull requests, `ci-result` is the one required check |
+| `.github/workflows/ci.yaml` | `pre-commit-all`, `mk-smoke`, `rust-pin-bump` and `release-scripts` gate, the reviewdog jobs annotate pull requests, `ci-result` is the one required check |
 
 ## Invariants
 
@@ -55,6 +59,10 @@ itself like a consumer.
   by an older copy of itself. It downloads everything into a staging directory, from the exact
   commit it records, and installs only once every download succeeded, with the version file last: a
   failed refresh changes nothing. `scripts/test-bootstrap.sh` holds it to that.
+- **The fetched scripts are committed by their consumers**, whose CI runs them before any `make`: they
+  may read nothing but the consumer's own files. What differs between applications is a key of
+  `build-aux/release.conf` or an optional file, never a condition on a name. A key is as public as a
+  variable: within `v1` none is removed, and a new one is optional.
 - **The hook runs from pre-commit's clone, on a consumer's machine.** It reads the repository of the
   current directory, never its own, and keeps to bash 3.2 and any awk (macOS, and mawk on Debian).
   Its keywords in `.license-headers.conf` are as public as a variable: within `v1` none changes its
@@ -71,6 +79,7 @@ Run before considering an edit done. `make check` applies to every row.
 | --- | --- |
 | `.mk/*.mk` | `make test`; then the changed target in a consumer, `make -n <target>` and for real. A new or changed recipe gets a `RECIPES` line in `scripts/test-mk.sh`. `rust.mk`'s `rust-pin-bump` (its embedded script included): `make test-rust-pin-bump` too. `rust.mk`'s `rust-run` or the stamps: `make test-rust-run` too |
 | `scripts/bootstrap-mk-common.sh` | `make test`; then in a consumer, `make mk-common-update` with `MK_COMMON_VERSION` set to the branch |
+| `scripts/release*.sh`, `scripts/app-release-bump.sh`, `scripts/flathub-*`, `tests/release/**` | `make test-release`; then in a consumer, against a scratch clone or a bare mirror, never Flathub itself |
 | `scripts/test-*.sh` | `make test`; break what the test guards once and see it fail |
 | `scripts/check-license-headers.sh`, `.pre-commit-hooks.yaml` | `make test`; break the changed rule once and see it fail; then in a consumer, `pre-commit try-repo <this checkout> check-license-headers --all-files --verbose` |
 | `.license-headers.conf` | `make check`, `make test` |
@@ -81,13 +90,13 @@ Run before considering an edit done. `make check` applies to every row.
 
 ## Licence headers
 
-Every tracked shell script, `.mk` snippet and the `Makefile` carries the MIT header, dated with the
-year of the file's first commit; `scripts/check-license-headers.sh` (an always-run pre-commit hook)
-fails on any that lacks it, as `.license-headers.conf` tells it to. Copy the header from an existing
-file, or use the IntelliJ copyright profile in `.idea/copyright/`. `Makefile.sample` has none:
-consumers copy it as their own `Makefile`. The snippets and the bootstrap script are fetched into
-consumers with their header; the hook skips them there, where the `Makefile` sets `MK_COMMON_FILES`.
-It does not set it here, so here they are checked.
+Every tracked shell script, `jq` filter, Rust source, `.mk` snippet and the `Makefile` carries the
+MIT header, dated with the year of the file's first commit; `scripts/check-license-headers.sh` (an
+always-run pre-commit hook) fails on any that lacks it, as `.license-headers.conf` tells it to. Copy
+the header from an existing file, or use the IntelliJ copyright profile in `.idea/copyright/`.
+`Makefile.sample` has none: consumers copy it as their own `Makefile`. The snippets and the scripts
+are fetched into consumers with their header; the hook skips them there, where the `Makefile` sets
+`MK_COMMON_FILES` and `MK_COMMON_SCRIPTS`. It does not set them here, so here they are checked.
 
 ## Commit messages
 
@@ -112,7 +121,7 @@ The highest bump among the commits wins; with only "none" commits since the last
 no version fails with "nothing to bump".
 
 **Pick the type by whether consumers should receive the change, not by what kind of change it is.**
-Anything that changes what a fetched file (`.mk/*.mk`, `scripts/bootstrap-mk-common.sh`) or the
+Anything that changes what a fetched file (`.mk/*.mk`, the bootstrap, a release script) or the
 published hook (`.pre-commit-hooks.yaml`, `scripts/check-license-headers.sh`) does is `fix` (or
 `feat`), even when it is a performance improvement, a refactor or a revert. A change to
 comments only in a fetched file (a licence header, a typo) may be `docs` or `chore`; it reaches

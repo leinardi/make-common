@@ -165,9 +165,35 @@ zensical.mk|docs-audit -o docs-deps-sync|venv/bin/pip-audit -r zensical-requirem
 zensical.mk|docs-install-system-deps-macos|brew install python
 mkdocs.mk|docs-audit -o docs-deps-sync|venv/bin/pip-audit -r mkdocs-requirements.txt || status=$?; \
 mkdocs.mk|docs-install-system-deps-macos|brew install python cairo pango pkg-config gdk-pixbuf
+meson.mk|meson-compile|meson setup _build -Dprofile=development
+meson.mk|meson-test MESON_BUILD_DIR=b|meson test -C b --print-errorlogs
+meson.mk|meson-run|meson devenv -C _build ./src/lumen
+meson.mk|meson-install|meson install -C _build
+flatpak.mk|flatpak-build|flatpak run org.flatpak.Builder --user --force-clean --disable-rofiles-fuse --ccache --install-deps-from=flathub --repo=_flatpak/repo _flatpak/build build-aux/org.example.Lumen.Devel.json
+flatpak.mk|flatpak-install|flatpak run org.flatpak.Builder --user --force-clean --disable-rofiles-fuse --ccache --install-deps-from=flathub --repo=_flatpak/repo --disable-tests --install _flatpak/build build-aux/org.example.Lumen.Devel.json
+flatpak.mk|flatpak-install FLATPAK_TESTS=1 FLATPAK_INSTALLATION=--system|flatpak run org.flatpak.Builder --system --force-clean --disable-rofiles-fuse --ccache --install-deps-from=flathub --repo=_flatpak/repo  --install _flatpak/build build-aux/org.example.Lumen.Devel.json
+flatpak.mk|flatpak-bundle|flatpak build-bundle _flatpak/repo _flatpak/org.example.Lumen.Devel.flatpak org.example.Lumen.Devel
+flatpak.mk|flatpak-lint-manifest|set -e; for manifest in build-aux/org.example.Lumen.json build-aux/org.example.Lumen.Devel.json; do \
+flatpak.mk|flatpak-lint-repo FLATPAK_BUILDER_LINT=flatpak-builder-lint|flatpak-builder-lint repo _flatpak/repo
+flatpak.mk|flatpak-build-stable FLATPAK_STABLE_CHECK=scripts/check.sh|scripts/check.sh _flatpak/stable-build
+flatpak.mk|cargo-sources|uv run --script _flatpak/tools/flatpak-cargo-generator-41c20aa10819cdb2a4f3ca171758a96d1955c018.py Cargo.lock -o build-aux/cargo-sources.json
+app-release.mk|release-version|awk '/^\[/ { in_table = ($0 == "[package]") } \
+app-release.mk|release-bump VERSION=1.2.3|scripts/app-release-bump.sh "1.2.3"
+app-release.mk|release FLATHUB_DIR=/f|FLATHUB="" FLATHUB_DIR="/f" scripts/release.sh "" "beta"
+app-release.mk flathub.mk|release VERSION=1.2.3 FLATHUB=none FLATHUB_DIR=/f|FLATHUB="none" FLATHUB_DIR="/f" scripts/release.sh "1.2.3" "beta"
+app-release.mk|release-dry-run|scripts/release.sh "" --dry-run
+app-release.mk flathub.mk|flathub-pr VERSION=1.2.3 FLATHUB_BASE=master|for base in master; do \
+app-release.mk flathub.mk|flathub-merge FLATHUB_DIR=/f|FLATHUB_DIR="/f" scripts/flathub-release.sh merge "beta"
+app-release.mk flathub.mk|flathub-beta VERSION=1.2.3 FLATHUB_DIR=/f|FLATHUB_DIR="/f" scripts/flathub-release.sh beta "1.2.3"
+app-release.mk flathub.mk|flathub-promote VERSION=1.2.3|version="1.2.3"; \
 EOF
 )
-mkdir -p "$WORK/web"
+mkdir -p "$WORK/web" "$WORK/build-aux"
+cp "$ROOT/tests/release/fixtures/lumen/build-aux/release.conf" "$WORK/build-aux/release.conf"
+mkdir "$WORK/scripts"
+cp "$ROOT/scripts/release-conf.sh" "$WORK/scripts/release-conf.sh"
+printf '[package]\nname = "lumen"\nversion = "1.2.3"\n' >"$WORK/Cargo.toml"
+touch "$WORK/Cargo.lock"
 touch "$WORK/web/package.json" "$WORK/web/package-lock.json"
 
 # rust.mk and rust-release.mk ask cargo where it writes (cargo metadata's target_directory and
@@ -211,6 +237,84 @@ MAKEFILE
 	fi
 	echo "ok   - $name: make $args"
 done <<<"$RECIPES"
+
+# With no VERSION the Flathub targets take the one the tree carries; make -n does not show it, since
+# the make that reads it inherits the flag.
+mkdir -p "$WORK/scripts"
+printf '#!/usr/bin/env bash\necho "flathub $*"\n' >"$WORK/scripts/flathub-release.sh"
+chmod +x "$WORK/scripts/flathub-release.sh"
+printf 'REPO_ROOT := %s\ninclude %s/.mk/app-release.mk\ninclude %s/.mk/flathub.mk\n' "$WORK" "$ROOT" "$ROOT" >"$WORK/Makefile"
+for expected in "flathub-pr:pr 1.2.3 beta" "flathub-beta:beta 1.2.3" "flathub-promote:pr 1.2.3 master"; do
+	if out=$(make -s --no-print-directory -C "$WORK" "${expected%%:*}" 2>&1) && [[ $out == "flathub ${expected#*:}" ]]; then
+		echo "ok   - flathub.mk: ${expected%%:*} takes the version of Cargo.toml"
+	else
+		echo "FAIL - flathub.mk: ${expected%%:*} without VERSION ran: $out"
+		fail=1
+	fi
+done
+
+# FLATHUB_BASE for one run, from the environment, whichever snippet reads release.conf first.
+for snippets in "flathub" "meson flathub"; do
+	# Word splitting is intended: the snippets to include.
+	# shellcheck disable=SC2086
+	{ echo "REPO_ROOT := $WORK" && printf "include $ROOT/.mk/%s.mk\n" $snippets; } >"$WORK/Makefile"
+	if out=$(FLATHUB_BASE=master make -s --no-print-directory -C "$WORK" flathub-merge 2>&1) && [[ $out == "flathub merge master" ]]; then
+		echo "ok   - $snippets: FLATHUB_BASE from the environment wins over release.conf"
+	else
+		echo "FAIL - $snippets: FLATHUB_BASE=master in the environment ran: $out"
+		fail=1
+	fi
+done
+
+# What the scripts refuse in build-aux/release.conf, make refuses too.
+for snippet in app-release flathub flatpak meson; do
+	# shellcheck disable=SC2016 # make expands it.
+	printf 'REPO_ROOT := %s\ninclude %s/.mk/%s.mk\nprobe:\n\t@echo $(MODULE)\n' "$WORK" "$ROOT" "$snippet" >"$WORK/Makefile"
+	cp "$ROOT/tests/release/fixtures/lumen/build-aux/release.conf" "$WORK/build-aux/release.conf"
+	out=$(make -s --no-print-directory -C "$WORK" probe 2>&1) || true
+	echo MODULE=other >>"$WORK/build-aux/release.conf"
+	if [[ $out == lumen ]] && ! out=$(make -s --no-print-directory -C "$WORK" probe 2>&1) &&
+		grep -q 'MODULE is set twice' <<<"$out"; then
+		echo "ok   - $snippet.mk: a release.conf the scripts refuse stops make"
+	else
+		echo "FAIL - $snippet.mk: a release.conf the scripts refuse was taken: $out"
+		fail=1
+	fi
+done
+# Without their reader, no key is taken unchecked: not a key it needs, nor one no reader would accept.
+rm "$WORK/scripts/release-conf.sh"
+echo MK_PLANTED=taken >>"$WORK/build-aux/release.conf"
+for snippet in app-release flathub flatpak meson; do
+	# shellcheck disable=SC2016 # make expands it.
+	printf 'REPO_ROOT := %s\ninclude %s/.mk/%s.mk\nprobe:\n\t@echo "[$(MODULE)$(MK_PLANTED)]"\n' "$WORK" "$ROOT" "$snippet" >"$WORK/Makefile"
+	if out=$(make -s --no-print-directory -C "$WORK" probe 2>&1) && [[ $out == '[]' ]]; then
+		echo "ok   - $snippet.mk: nothing of an unchecked release.conf is taken"
+	else
+		echo "FAIL - $snippet.mk: an unchecked release.conf was taken: $out"
+		fail=1
+	fi
+done
+printf 'REPO_ROOT := %s\ninclude %s/.mk/meson.mk\n' "$WORK" "$ROOT" >"$WORK/Makefile"
+if make --no-print-directory -n -C "$WORK" meson-compile >/dev/null 2>&1 &&
+	! out=$(make --no-print-directory -n -C "$WORK" meson-run 2>&1) &&
+	grep -q 'add release-conf.sh to MK_COMMON_SCRIPTS' <<<"$out"; then
+	echo "ok   - meson.mk: a release.conf nothing can check is not read"
+else
+	echo "FAIL - meson.mk: a release.conf nothing can check was read: $out"
+	fail=1
+fi
+
+# Without build-aux/release.conf, only what needs a key of it fails, and says which.
+rm "$WORK/build-aux/release.conf"
+printf 'REPO_ROOT := %s\ninclude %s/.mk/meson.mk\n' "$WORK" "$ROOT" >"$WORK/Makefile"
+if make --no-print-directory -n -C "$WORK" meson-compile >/dev/null 2>&1 &&
+	! out=$(make --no-print-directory -n -C "$WORK" meson-run 2>&1) &&
+	grep -q 'build-aux/release.conf does not set MODULE' <<<"$out"; then
+	echo "ok   - meson.mk: only a target that needs a key asks for release.conf"
+else
+	echo "FAIL - meson.mk: a missing release.conf is not reported as it should be"
+	fail=1
+fi
 
 # rust-deny-shipped for real, against a fake cargo that answers the metadata read, logs every
 # deny call's arguments to DENY_CALLS and exits with the next status in FAKE_DENY_STATUS (0 when

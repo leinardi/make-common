@@ -36,6 +36,14 @@ test: ## Smoke-test every snippet; test the bootstrap script and the licence hea
 	@"$(REPO_ROOT)/scripts/test-bootstrap.sh"
 	@"$(REPO_ROOT)/scripts/test-license-headers.sh"
 
+RELEASE_TESTS := --manifest-path "$(REPO_ROOT)/tests/release/Cargo.toml"
+
+.PHONY: test-release
+test-release: ## Test the release scripts on two fictional applications (needs cargo, git, jq, curl, tar)
+	cargo fmt $(RELEASE_TESTS) --check
+	cargo clippy $(RELEASE_TESTS) --all-targets --locked -- -D warnings
+	cargo test $(RELEASE_TESTS) --locked
+
 .PHONY: test-rust-pin-bump
 test-rust-pin-bump: ## Run rust.mk's rust-pin-bump for real against local git fixtures (needs cargo, git, python3; offline)
 	@"$(REPO_ROOT)/scripts/test-rust-pin-bump.sh"

@@ -1,0 +1,11 @@
+{
+    "name": "eigen",
+    "buildsystem": "simple",
+    "sources": [
+        {
+            "type": "archive",
+            "url": "https://example.org/eigen.tar.gz",
+            "sha256": "00"
+        }
+    ]
+}
