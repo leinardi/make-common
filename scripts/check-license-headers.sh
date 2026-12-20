@@ -364,13 +364,13 @@ read_conf() {
 
 # --- The files -----------------------------------------------------------------------------------
 
-# make-common's own files in a repository that fetches them: the snippets its Makefile names and
-# the bootstrap, which carry make-common's header under its licence. The list is read from the
-# Makefile so that it cannot drift from what the bootstrap fetches. A repository that sets no
-# MK_COMMON_FILES, make-common itself among them, has no such file.
+# make-common's own files in a repository that fetches them: the snippets and the scripts its Makefile
+# names and the bootstrap, which carry make-common's header under its licence. The lists are read from
+# the Makefile so that they cannot drift from what the bootstrap fetches. A repository that sets
+# neither MK_COMMON_FILES nor MK_COMMON_SCRIPTS, make-common itself among them, has no such file.
 common_files=()
 
-# Prints the files that the assignments of MK_COMMON_FILES add up to, or a ! and the reason why only
+# Prints the files that the assignments of the variable $1 add up to, or a ! and the reason why only
 # make could tell: an exemption too many would pass a file without a word. Every mention of the name
 # outside a recipe, other than an assignment, counts as the call that fetches the files, so no
 # assignment may follow one.
@@ -388,9 +388,9 @@ fetched_files() {
 			if (line !~ /^[[:space:]]*(ifeq|ifneq|ifdef|ifndef|else|endif)([[:space:](]|$)/)
 				recipe = (line ~ /:/ && line !~ /^[^:=]*[:?+!]*=/)
 
-			if (line !~ /^[[:space:]]*([a-z]+[[:space:]]+)*MK_COMMON_FILES[[:space:]]*[:?+!]*=/) {
-				if (line ~ /(eval[[:space:]].*|define[[:space:]]+)MK_COMMON_FILES/) give_up("sets it with eval, define or undefine")
-				if (!used && line ~ /(^|[^A-Za-z0-9_])MK_COMMON_FILES([^A-Za-z0-9_]|$)/) used = start
+			if (line !~ ("^[[:space:]]*([a-z]+[[:space:]]+)*" list "[[:space:]]*[:?+!]*=")) {
+				if (line ~ ("(eval[[:space:]].*|define[[:space:]]+)" list)) give_up("sets it with eval, define or undefine")
+				if (!used && line ~ ("(^|[^A-Za-z0-9_])" list "([^A-Za-z0-9_]|$)")) used = start
 				if (!used && line ~ /^[[:space:]]*(-include|sinclude|include)[[:space:]]/) included = start
 				return
 			}
@@ -430,24 +430,30 @@ fetched_files() {
 			if (unknown != "") print "!" unknown
 			else print files
 		}
-	' Makefile
+	' list="$1" Makefile
+}
+
+# Adds the files variable $1 of the Makefile names, each below $2.
+read_list() {
+	local names name
+
+	names="$(fetched_files "$1")" || die "cannot read $1 from the Makefile"
+	if [[ $names == "!"* ]]; then
+		die "cannot tell which files $1 names without running make: Makefile ${names#!}; set it with a plain := or += and literal names, above its first use"
+	fi
+
+	for name in $names; do
+		common_files[${#common_files[@]}]="$2/$name"
+	done
 }
 
 read_common_files() {
-	local names name
-
 	if [[ ! -f Makefile ]]; then
 		return
 	fi
 
-	names="$(fetched_files)" || die "cannot read MK_COMMON_FILES from the Makefile"
-	if [[ $names == "!"* ]]; then
-		die "cannot tell which files MK_COMMON_FILES names without running make: Makefile ${names#!}; set it with a plain := or += and literal names, above its first use"
-	fi
-
-	for name in $names; do
-		common_files[${#common_files[@]}]=".mk/$name"
-	done
+	read_list MK_COMMON_FILES .mk
+	read_list MK_COMMON_SCRIPTS scripts
 	if [[ ${#common_files[@]} -gt 0 ]]; then
 		common_files[${#common_files[@]}]="scripts/bootstrap-mk-common.sh"
 	fi

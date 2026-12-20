@@ -412,6 +412,31 @@ endif
 makefile "a name that only contains MK_COMMON_FILES is another variable" "X := \$(MK_COMMON_FILES_DIR)
 MK_COMMON_FILES := $ALL local.mk" 0
 
+# MK_COMMON_SCRIPTS is read in the same way, for the scripts the bootstrap fetches.
+put .mk/local.mk "$GOOD"
+put scripts/release.sh "$BAD"
+put scripts/local.sh "$GOOD"
+makefile "a script MK_COMMON_SCRIPTS does not name" "MK_COMMON_FILES := $ALL
+$CALL" 1 scripts/release.sh
+makefile "the scripts MK_COMMON_SCRIPTS names are skipped" "MK_COMMON_FILES := $ALL
+MK_COMMON_SCRIPTS := release.sh refs.jq
+$CALL" 0
+put scripts/local.sh "$BAD"
+makefile "and no other one, local ones included" "MK_COMMON_FILES := $ALL
+MK_COMMON_SCRIPTS := release.sh
+$CALL" 1 scripts/local.sh
+put .mk/release.sh "$BAD"
+makefile "nor one of that name in .mk" "MK_COMMON_FILES := $ALL
+MK_COMMON_SCRIPTS := release.sh local.sh
+$CALL" 1 .mk/release.sh
+git -C "$R" rm -qf .mk/release.sh scripts/local.sh
+makefile "a list of scripts only make can tell" "MK_COMMON_FILES := $ALL
+MK_COMMON_SCRIPTS := \$(MORE)
+$CALL" 2
+says "a list of scripts only make can tell, why" "cannot tell which files MK_COMMON_SCRIPTS names"
+git -C "$R" rm -qf scripts/release.sh
+put .mk/local.mk "$BAD"
+
 # unclear <name> <lines> <text>: the Makefile is refused, with the text as the reason.
 unclear() {
 	makefile "$1" "$2" 2

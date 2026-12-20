@@ -52,6 +52,8 @@ for sha in "$SHA1" "$SHA2"; do
 	cp "$SCRIPT" "$WORK/remote/$sha/scripts/bootstrap-mk-common.sh"
 	echo "# help from $sha" >"$WORK/remote/$sha/.mk/help.mk"
 	echo "# go from $sha" >"$WORK/remote/$sha/.mk/go.mk"
+	printf '#!/usr/bin/env bash\n# release from %s\n' "$sha" >"$WORK/remote/$sha/scripts/release.sh"
+	echo "# refs from $sha" >"$WORK/remote/$sha/scripts/refs.jq"
 done
 
 mkdir -p "$WORK/bin"
@@ -143,6 +145,76 @@ printf '%s\trefs/tags/v1\n%s\trefs/tags/v1^{}\n%s\trefs/tags/other/v1\n' "$TAGOB
 rm -f "$C/.mk/.mk-common-version"
 bootstrap
 check "an annotated tag is peeled to its commit" '[ "$STATUS" -eq 0 ] && [ "$(cat "$C/.mk/.mk-common-version")" = "$REPO@v1 $SHA1" ] && grep -q "/$SHA1/" "$WORK/curl.log"'
+
+# The fifth argument: scripts fetched into the consumer's scripts/.
+# scripted <scripts> [1]: a run with that list, in update mode with a 1.
+scripted() {
+	: >"$WORK/curl.log"
+	STATUS=0
+	(cd "$C" && MK_COMMON_UPDATE="${2:-0}" "$C/scripts/bootstrap-mk-common.sh" "$REPO" v1 "$C/.mk" "help.mk go.mk" "$1") >"$WORK/out" 2>&1 || STATUS=$?
+}
+
+BEFORE=$(snapshot)
+scripted ""
+check "an empty list of scripts changes and downloads nothing" '[ "$STATUS" -eq 0 ] && [ ! -s "$WORK/curl.log" ] && [ "$(snapshot)" = "$BEFORE" ]'
+
+for name in '*' ../evil.sh sub/x.sh /etc/x -x .hidden 'a$b' bootstrap-mk-common.sh; do
+	scripted "release.sh $name"
+	check "a script called $name is refused before any download" '[ "$STATUS" -ne 0 ] && grep -q "ERROR: MK_COMMON_SCRIPTS" "$WORK/out" && [ ! -s "$WORK/curl.log" ] && [ "$(snapshot)" = "$BEFORE" ]'
+done
+
+scripted "release.sh missing.sh"
+check "a script the remote lacks installs nothing" '[ "$STATUS" -ne 0 ] && [ "$(snapshot)" = "$BEFORE" ] && no_stage'
+
+scripted "release.sh refs.jq"
+check "a missing script triggers a refresh in normal mode" '[ "$STATUS" -eq 0 ] && grep -q "$SHA1" "$C/scripts/release.sh" && grep -q "$SHA1" "$C/scripts/refs.jq" && no_stage'
+check "only a .sh file is made executable" '[ -x "$C/scripts/release.sh" ] && [ ! -x "$C/scripts/refs.jq" ]'
+scripted "release.sh refs.jq"
+check "a run with every script there downloads nothing" '[ "$STATUS" -eq 0 ] && [ ! -s "$WORK/curl.log" ]'
+
+rm "$C/scripts/refs.jq" "$C/.mk/go.mk"
+: >"$WORK/curl.log"
+STATUS=0
+(cd "$C" && "$C/scripts/bootstrap-mk-common.sh" "$REPO" v1 "$C/.mk" "help.mk go.mk go.mk" "refs.jq release.sh refs.jq") >"$WORK/out" 2>&1 || STATUS=$?
+check "a name listed twice is installed once" '[ "$STATUS" -eq 0 ] && [ -f "$C/scripts/refs.jq" ] && [ -f "$C/.mk/go.mk" ] && no_stage'
+
+rm "$C/scripts/refs.jq"
+scripted "release.sh refs.jq" 1
+check "a missing script triggers a refresh in update mode, at the recorded commit" '[ "$STATUS" -eq 0 ] && [ -f "$C/scripts/refs.jq" ]'
+rm "$C/.mk/go.mk"
+scripted "release.sh refs.jq" 1
+check "so does a missing snippet" '[ "$STATUS" -eq 0 ] && [ -f "$C/.mk/go.mk" ]'
+
+printf '%s\trefs/tags/v1\n' "$SHA2" >"$WORK/ls-remote"
+BEFORE=$(snapshot)
+STATUS=0
+(cd "$C" && MK_COMMON_UPDATE=1 FAIL_ON=refs.jq "$C/scripts/bootstrap-mk-common.sh" "$REPO" v1 "$C/.mk" "help.mk go.mk" "release.sh refs.jq") >"$WORK/out" 2>&1 || STATUS=$?
+check "a script failing to download changes nothing, snippets included" '[ "$STATUS" -ne 0 ] && [ "$(snapshot)" = "$BEFORE" ] && no_stage'
+scripted "release.sh refs.jq" 1
+check "an update moves the scripts too" '[ "$STATUS" -eq 0 ] && grep -q "$SHA2" "$C/scripts/release.sh" && grep -q "$SHA2" "$C/scripts/refs.jq"'
+
+# A consumer whose bootstrap predates the list: the old copy ignores it, updates itself and re-executes.
+rm "$C/scripts/release.sh" "$C/scripts/refs.jq"
+cp "$ROOT/scripts/testdata/bootstrap-v1.21.0.sh" "$C/scripts/bootstrap-mk-common.sh"
+printf '%s\trefs/tags/v1\n' "$SHA1" >"$WORK/ls-remote"
+scripted "release.sh refs.jq" 1
+check "an older bootstrap updates itself and then fetches the scripts" '[ "$STATUS" -eq 0 ] && grep -q "$SHA1" "$C/scripts/release.sh" && cmp -s "$SCRIPT" "$C/scripts/bootstrap-mk-common.sh"'
+
+# The fetched files are committed, so a fresh clone needs no network, even when the tag has moved.
+sed -e 's/^MK_COMMON_FILES := .*/MK_COMMON_FILES := help.mk go.mk/' \
+	-e 's/^MK_COMMON_SCRIPTS :=.*/MK_COMMON_SCRIPTS := release.sh refs.jq/' "$ROOT/Makefile.sample" >"$C/Makefile"
+"$REAL_GIT" -C "$C" add --all
+"$REAL_GIT" -C "$C" -c user.name=T -c user.email=t@example.com -c commit.gpgsign=false commit -q --no-verify -m "chore(repo): commit the fetched files"
+"$REAL_GIT" clone -q "$C" "$WORK/clone"
+printf '%s\trefs/tags/v1\n' "$SHA2" >"$WORK/ls-remote"
+: >"$WORK/curl.log"
+STATUS=0
+make --no-print-directory -C "$WORK/clone" -n mk-common-update >"$WORK/out" 2>&1 || STATUS=$?
+check "make in a fresh clone downloads nothing and leaves it clean" '[ "$STATUS" -eq 0 ] && [ ! -s "$WORK/curl.log" ] && [ -z "$("$REAL_GIT" -C "$WORK/clone" status --porcelain)" ]'
+check "the sample Makefile passes the scripts on an update" 'grep -q "release.sh refs.jq" "$WORK/out"'
+STATUS=0
+make --no-print-directory -C "$WORK/clone" mk-common-update >"$WORK/out" 2>&1 || STATUS=$?
+check "and the update does move them" '[ "$STATUS" -eq 0 ] && grep -q "$SHA2" "$WORK/clone/scripts/release.sh"'
 
 echo
 echo "$PASS passed, $FAIL failed"

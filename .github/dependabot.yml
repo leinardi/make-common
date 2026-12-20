@@ -30,3 +30,18 @@ updates:
       pre-commit-hooks:
         patterns:
           - "*"
+
+  # The tests of the release scripts; nothing a consumer fetches depends on them.
+  - package-ecosystem: "cargo"
+    directory: "/tests/release"
+    schedule:
+      interval: "monthly"
+    cooldown:
+      default-days: 7
+    labels: ["dependencies"]
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      release-tests:
+        patterns:
+          - "*"
