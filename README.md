@@ -203,7 +203,8 @@ Optional files of the application:
   the first stable one, an item a line. Without them the first release says "Initial release", and the
   first stable one has the usual notes.
 * `build-aux/flathub/flathub.json` (required for a Flathub pull request), `README.md` (without it the
-  Flathub repository keeps its own) and `permissions.md` (added to the pull request's text).
+  Flathub repository keeps its own) and `permissions.md` (added to the pull request's text). The
+  Flathub repository always keeps its own `.github/`, its issue templates for example.
 * `build-aux/flathub/first-submission`: committed until Flathub has a repository for the application.
   While it is there only `make release FLATHUB=none` works, and no pull request is opened.
 
