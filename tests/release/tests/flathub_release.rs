@@ -26,9 +26,9 @@
 //! Flathub repository whose master holds an earlier release, an upstream repository with release
 //! tags, release assets served through file:// (each a flathub-payload.tar written as the Flathub
 //! check writes it) and a fake gh that keeps its pull requests in a directory. The update branch
-//! carries exactly the payload, flathub.json and the README; its pull request is opened once and then
-//! updated; master is never pushed; `pr` refuses while build-aux/flathub/first-submission is
-//! committed, before anything is cloned, pushed or asked of gh; a pull request is merged, and beta
+//! carries exactly the payload, flathub.json, the README and the base's .github; its pull request is
+//! opened once and then updated; master is never pushed; `pr` refuses while
+//! build-aux/flathub/first-submission is committed, before anything is cloned, pushed or asked of gh; a pull request is merged, and beta
 //! created, only once its test build passed at the commit that is merged or pushed; and a payload that
 //! is incomplete, leads outside itself or holds anything but the files its manifest refers to is
 //! refused before anything is extracted, cloned or pushed.
@@ -1017,6 +1017,28 @@ fn a_clone_of_the_same_repository_under_another_url_is_switched() {
         "{}",
         run.text
     );
+}
+
+/// The Flathub repository's own .github (its issue template config) is not the release's to delete.
+#[test]
+fn an_update_keeps_the_github_directory_of_its_base() {
+    let setup = Setup::new();
+    let config = ".github/ISSUE_TEMPLATE/config.yml";
+    setup.flathub.write(config, "blank_issues_enabled: false\n");
+    setup
+        .flathub
+        .commit("Send issues to the application's repository");
+    setup
+        .flathub
+        .git(&["push", "--quiet", &setup.remote(), "master"]);
+    setup.release("v1.0.1");
+    setup.succeeds(&["pr", "1.0.1", "master"]);
+
+    let branch = "anvil/v1.0.1-master";
+    let mut want = vec![config];
+    want.extend(RELEASE_TREE);
+    assert_eq!(setup.files(branch), want, "the branch's tree");
+    assert_eq!(setup.show(branch, config), "blank_issues_enabled: false");
 }
 
 /// The application's first beta, from the test build of a 0.x release, and the updates after it.
