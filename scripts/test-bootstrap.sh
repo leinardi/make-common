@@ -115,7 +115,7 @@ check() {
 		while IFS= read -r line; do printf '       %s\n' "$line"; done <"$WORK/out"
 	fi
 }
-no_stage() { ! find "$C/.mk" -maxdepth 1 -name '.mk-common-stage.*' | grep -q .; }
+no_stage() { [[ -z "$(find "$C/.mk" -maxdepth 1 -name '.mk-common-stage.*')" ]]; }
 
 printf '%s\trefs/tags/v1\n' "$SHA1" >"$WORK/ls-remote"
 bootstrap
