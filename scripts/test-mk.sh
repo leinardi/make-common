@@ -177,6 +177,7 @@ flatpak.mk|flatpak-lint-manifest|set -e; for manifest in build-aux/org.example.L
 flatpak.mk|flatpak-lint-repo FLATPAK_BUILDER_LINT=flatpak-builder-lint|flatpak-builder-lint repo _flatpak/repo
 flatpak.mk|flatpak-build-stable FLATPAK_STABLE_CHECK=scripts/check.sh|scripts/check.sh _flatpak/stable-build
 flatpak.mk|cargo-sources|uv run --script _flatpak/tools/flatpak-cargo-generator-41c20aa10819cdb2a4f3ca171758a96d1955c018.py Cargo.lock -o build-aux/cargo-sources.json
+flatpak.mk|cargo-sources|curl -fsSL --retry 3 -o _flatpak/tools/flatpak-cargo-generator-41c20aa10819cdb2a4f3ca171758a96d1955c018.py.download https://raw.githubusercontent.com/flatpak/flatpak-builder-tools/41c20aa10819cdb2a4f3ca171758a96d1955c018/cargo/flatpak-cargo-generator.py
 app-release.mk|release-version|awk '/^\[/ { in_table = ($0 == "[package]") } \
 app-release.mk|release-bump VERSION=1.2.3|scripts/app-release-bump.sh "1.2.3"
 app-release.mk|release FLATHUB_DIR=/f|FLATHUB="" FLATHUB_DIR="/f" scripts/release.sh "" "beta"
