@@ -1,0 +1,54 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/leinardi/ai-code-review/v1/schema/settings.schema.json
+#
+# How https://github.com/leinardi/ai-code-review reviews the pull requests here. Only the version on
+# main counts. AGENTS.md ("Pull request reviews") says how to work with it.
+
+# gh-leinardi-iac requires the check this reports, so switching it off here blocks every merge.
+approve: true
+
+guidance:
+  - .agents/skills/adversarial-review/SKILL.md
+  - AGENTS.md
+
+instructions:
+  - text: |
+      CI runs the gates, so do not report missing evidence that they were run.
+
+# Not written here: the bootstrap script as the v1.21.0 release had it, which the bootstrap test
+# starts from. The other test data is written or checked by hand, so it is reviewed.
+exclude:
+  - scripts/testdata/bootstrap-v1.21.0.sh
+
+skip:
+  titles: [WIP]
+
+related:
+  - repo: leinardi/gx52
+    why: >-
+      A typical user of the release of a Meson and Flatpak application: meson.mk, flatpak.mk,
+      flathub.mk and app-release.mk, the release and Flathub scripts, build-aux/release.conf and the
+      workflows that run them. Look there when one of these targets, scripts, variables or
+      release.conf keys changes.
+    clone: on-demand
+  - repo: leinardi/monmux
+    why: >-
+      A typical Rust user: rust.mk and rust-release.mk, with its own fragments on their variables and
+      RUST_PIN_URL set for rust-pin-bump. Look there when a Rust target, variable or default changes.
+    clone: on-demand
+  - repo: leinardi/template-default
+    why: >-
+      The template a new repository starts from: its copies of the consumer Makefile and the
+      bootstrap, with help.mk, pre-commit.mk and password.mk. Look there when Makefile.sample, the
+      bootstrap's arguments or one of these targets changes.
+    clone: on-demand
+  - repos: [leinardi/gh-reusable-workflows, leinardi/gha-pre-commit-reviewdog-actions]
+    why: >-
+      The release and warm-up workflows and the reviewdog and commit message actions that
+      .github/workflows/ calls, pinned by commit. Look there when a pin moves, or for the inputs of a
+      call.
+    clone: on-demand
+  - repo: leinardi/rust-common
+    why: >-
+      The workspace whose pins rust.mk's rust-pin-bump moves, checking that only its closure moved.
+      Look there when that target changes.
+    clone: on-demand

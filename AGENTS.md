@@ -44,7 +44,8 @@ itself like a consumer.
 | `.pre-commit-hooks.yaml`, `scripts/check-license-headers.sh` | the `check-license-headers` hook consumers take from here, and this repository's own header check |
 | `.license-headers.conf` | what that hook asks of this repository's files; the README documents the format |
 | `scripts/test-license-headers.sh` | the offline test of the hook, run from a copy in another repository as pre-commit does, with a negative control for every rule |
-| `.github/workflows/ci.yaml` | `pre-commit-all`, `mk-smoke`, `rust-pin-bump` and `release-scripts` gate, the reviewdog jobs annotate pull requests, `ci-result` is the one required check |
+| `.github/workflows/ci.yaml` | `pre-commit-all`, `mk-smoke`, `rust-pin-bump` and `release-scripts` gate, the reviewdog jobs annotate pull requests, `ci-result` is the one required check of CI |
+| `.github/workflows/ai-review.yaml` | reviews every pull request with [ai-code-review](https://github.com/leinardi/ai-code-review); the settings are in `.ai-code-review.yaml` ([Pull request reviews](#pull-request-reviews)) |
 
 ## Invariants
 
@@ -97,6 +98,29 @@ the header from an existing file, or use the IntelliJ copyright profile in `.ide
 `Makefile.sample` has none: consumers copy it as their own `Makefile`. The snippets and the scripts
 are fetched into consumers with their header; the hook skips them there, where the `Makefile` sets
 `MK_COMMON_FILES` and `MK_COMMON_SCRIPTS`. It does not set them here, so here they are checked.
+
+## Pull request reviews
+
+[ai-code-review](https://github.com/leinardi/ai-code-review) reviews every pull request with Claude
+(`.github/workflows/ai-review.yaml`, settings in `.ai-code-review.yaml`; the versions on `main`
+count). The App `leinardi-ai-review-public` posts the results. It replaces CodeRabbit: do not comment
+`@coderabbitai` any more.
+
+- **It starts by itself** when a pull request is opened, marked ready or pushed to. Comment `/review`,
+  with nothing else in the comment, to get a review again or after a failed one. Every review uses the
+  maintainer's Claude plan, so push finished work, not every small step.
+- **One comment is the summary**, edited after each round: the result, the open findings and a prompt
+  with all of them. New findings on the diff also get inline comments. Older reviews are hidden.
+- **Check each finding against the code.** Fix it, or answer in its conversation why it does not hold:
+  the next round reads the answer. Conversations about fixed findings are resolved automatically.
+- **The required check `ai-code-review (main)`** is green when nothing blocks the merge, yellow while
+  there is no result, and red for blocking findings or a failed review; its text gives the reason.
+- **Approvals:** the App approves the maintainer's pull requests when nothing blocks them. It never
+  approves those of bots, such as Dependabot, or from forks: they get the comment, the check and,
+  where something blocks, a request for changes, and the maintainer decides. A fork's pull request
+  needs a `/review` from the maintainer for each commit.
+- A push makes the approval outdated, and a pull request has to be up to date with `main`: update it
+  once, right before the merge.
 
 ## Commit messages
 
