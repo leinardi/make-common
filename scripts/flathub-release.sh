@@ -450,12 +450,14 @@ beta() {
 	if has_branch beta; then
 		# An earlier run may have created beta and failed to close the pull request. Only a commit beta
 		# holds proves that: a branch rebuilt since is a pull request of its own.
-		url=""
-		if has_branch "${source}" && git merge-base --is-ancestor "origin/${source}" origin/beta; then
+		url="" commit=""
+		if has_branch "${source}"; then
+			commit="$(git rev-parse "origin/${source}")"
+		fi
+		if [[ -n "${commit}" ]] && git merge-base --is-ancestor "${commit}" origin/beta; then
 			url="$(open_pull_request "${source}" master)"
 		fi
 		[[ -n "${url}" ]] || die "${FLATHUB_REPO} already has a beta branch: update it with 'pr ${version} beta'"
-		commit="$(git rev-parse "origin/${source}")"
 		check_head "${url}" "${commit}" "${source}"
 		echo "beta was already created at ${commit:0:12}: only its pull request is left to close."
 		close_test_build "${url}" "${commit}" "${version}"
