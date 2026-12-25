@@ -61,7 +61,7 @@ const RETIRED: &str = "modules/retired.json";
 /// `GH_STATE/checks-N` (`bucket name` lines), its comments `GH_STATE/comments-N` (gh's JSON) and its head commit
 /// `GH_STATE/head-N` (default the tip of its branch in `GH_REMOTE`). Reading the checks turns a
 /// `GH_STATE/moves-N` into the head commit, as a push meanwhile does. `pr merge` logs the commit it is pinned to
-/// (`--match-head-commit`) as `head`.
+/// (`--match-head-commit`) as `head`. A `GH_STATE/close-fails` makes one `pr close` fail, and is gone then.
 const FAKE_GH: &str = r#"#!/usr/bin/env bash
 set -euo pipefail
 state="${GH_STATE:?}"
@@ -127,7 +127,14 @@ case "$action" in
 	fi
 	;;
 "pr merge") mv "$state/open/$number" "$state/merged/" ;;
-"pr close") mv "$state/open/$number" "$state/closed/" ;;
+"pr close")
+	if [[ -f "$state/close-fails" ]]; then
+		rm "$state/close-fails"
+		echo "HTTP 502: 502 Bad Gateway" >&2
+		exit 1
+	fi
+	mv "$state/open/$number" "$state/closed/"
+	;;
 *) exit 2 ;;
 esac
 "#;
@@ -1199,4 +1206,108 @@ fn beta_needs_a_passed_build_at_the_commit_it_pushes() {
         .flathub
         .git(&["push", "--quiet", &setup.remote(), "master"]);
     refused(&setup, "master moved", "not based on the current master");
+}
+
+/// Closing the test build's pull request can fail once beta is pushed: the next run closes it, also
+/// when both branches moved on, and pushes nothing.
+#[test]
+fn a_failed_close_after_beta_was_created_is_retried() {
+    for moved_on in [false, true] {
+        let setup = beta_with_a_failed_close();
+        if moved_on {
+            let clone = setup.outside("elsewhere");
+            setup
+                .flathub
+                .git(&["clone", "--quiet", &setup.remote(), &clone]);
+            for branch in ["beta", "master"] {
+                setup
+                    .flathub
+                    .git(&["-C", &clone, "switch", "--quiet", branch]);
+                setup.flathub.git(&[
+                    "-C",
+                    &clone,
+                    "-c",
+                    "user.name=Flathub",
+                    "-c",
+                    "user.email=flathub@example.com",
+                    "-c",
+                    "commit.gpgSign=false",
+                    "commit",
+                    "--quiet",
+                    "--allow-empty",
+                    "-m",
+                    "Something else",
+                ]);
+            }
+            setup
+                .flathub
+                .git(&["-C", &clone, "push", "--quiet", "origin", "beta", "master"]);
+        }
+        let tips = (setup.tip("beta"), setup.tip("master"));
+
+        let retried = setup.succeeds(&["beta", "0.99.0"]);
+        assert!(
+            retried.contains("Closed the pull request into master"),
+            "{retried}"
+        );
+        assert!(!retried.contains("Created beta"), "{retried}");
+        assert_eq!(setup.open_pull_requests(), 0, "still open");
+        assert_eq!(
+            (setup.tip("beta"), setup.tip("master")),
+            tips,
+            "the retry pushed"
+        );
+        // Nothing is left to do.
+        setup.refused(&["beta", "0.99.0"], "already has a beta branch");
+    }
+}
+
+/// With a beta branch, only the pull request beta was created from is closed.
+#[test]
+fn a_pull_request_beta_was_not_created_from_stays_open() {
+    let refused = |setup: &Setup, reason: &str| {
+        let beta = setup.tip("beta");
+        let calls = |setup: &Setup| {
+            setup
+                .gh_calls()
+                .iter()
+                .filter(|call| call.starts_with("pr close|"))
+                .count()
+        };
+        let before = calls(setup);
+        setup.refused(&["beta", "0.99.0"], reason);
+        assert_eq!(calls(setup), before, "gh pr close ran");
+        assert_eq!(setup.open_pull_requests(), 1, "it was closed");
+        assert_eq!(setup.tip("beta"), beta, "beta was pushed");
+    };
+
+    // Its branch holds a commit that beta does not.
+    let setup = beta_with_a_failed_close();
+    setup.remote_git(&["update-ref", "refs/heads/beta", &setup.tip("master")]);
+    refused(&setup, "already has a beta branch");
+
+    // GitHub has another head commit for it.
+    let setup = beta_with_a_failed_close();
+    setup.state("head-1", "0123456789abcdef0123456789abcdef01234567\n");
+    refused(&setup, "is not at");
+
+    // The one open is a fork's.
+    let setup = beta_with_a_failed_close();
+    setup.state("open/1", "lumen/v0.99.0-master master fork\n");
+    refused(&setup, "already has a beta branch");
+}
+
+/// Lumen's Flathub repository after a `beta 0.99.0` that created the branch and could not close the
+/// pull request.
+fn beta_with_a_failed_close() -> Setup {
+    let setup = Setup::of(LUMEN);
+    setup.release("v0.99.0");
+    setup.succeeds(&["pr", "0.99.0", "master"]);
+    setup.state("checks-1", BUILT);
+    setup.state("close-fails", "");
+    let built = setup.tip("lumen/v0.99.0-master");
+    setup.refused(&["beta", "0.99.0"], "HTTP 502");
+    assert_eq!(setup.tip("beta"), built, "beta was not created");
+    assert_eq!(setup.open_pull_requests(), 1, "it was closed");
+    setup
 }

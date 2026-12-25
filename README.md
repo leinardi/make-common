@@ -211,7 +211,8 @@ Optional files of the application:
 A release reaches Flathub's `beta` or `master` branch. A `0.x` release never goes to `master`, so an
 application with `FLATHUB_BASE=master` releases one with `FLATHUB=none`, or with
 `FLATHUB_BASE=beta`. The beta branch is created once, with `make flathub-beta`, from a pull request
-into `master` whose test build passed: for a first `0.x` release, or later, from a stable one.
+into `master` whose test build passed: for a first `0.x` release, or later, from a stable one. If it
+creates the branch but fails to close that pull request, run it again: it only closes it then.
 
 ---
 
